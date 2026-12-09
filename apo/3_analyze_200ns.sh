@@ -2,23 +2,23 @@
 set -e
 
 # ==============================================================================
-# สคริปต์อัตโนมัติที่ 3: จัดการ PBC และวิเคราะห์ผลทั้งหมดสำหรับ 200 ns (200,000 ps)
-# แสดงแถบความคืบหน้า (Progress Bar), เปอร์เซ็นต์ (%) และเวลาที่เหลือ (ETA) สดบนหน้าจอทันที
-# วิธีรัน (รันจาก Login Node ได้เลย ไม่ต้องเปิด srun หรือโหลดโมดูลเอง):
+# Automated script 3: fix PBC and run the full analysis for 200 ns (200,000 ps)
+# Shows a live progress bar, percentage (%) and estimated time remaining (ETA)
+# How to run (directly from the Login Node; no need to open srun or load modules yourself):
 #   bash 3_analyze_200ns.sh
 # ==============================================================================
 
-# --- ตั้งค่าชื่อระบบ (Apo Protein) ---
+# --- Set the system name (Apo Protein) ---
 SYS="4i22"
-PREFIX="${SYS}_200"       # ชื่อไฟล์ผลลัพธ์จากขั้นตอน Production MD 200 ns
-END_TIME="200000"         # เวลาสิ้นสุดการวิเคราะห์ (200,000 ps = 200 ns)
+PREFIX="${SYS}_200"       # Output file name from the 200 ns Production MD step
+END_TIME="200000"         # End time of the analysis (200,000 ps = 200 ns)
 LOG_ANALYZE="analyze_200ns.log"
 STEP_LOG=".gmx_analyze_step.tmp"
 # -------------------------------------------------------------
 
-# 1. หากยังไม่ได้อยู่บนโหนดคำนวณ (รันจาก Login Node โดยตรง) ให้ขอโหนดคำนวณผ่าน srun อัตโนมัติ
+# 1. If not yet on a compute node (run directly from the Login Node), request one through srun automatically
 if [ -z "${SLURM_JOB_ID:-}" ] && command -v srun &> /dev/null; then
-    echo "🖥️  กำลังขอโหนดคำนวณอัตโนมัติผ่าน srun (-p cpu, 4 CPUs) เพื่อรัน $(basename "$0")..."
+    echo "🖥️  Requesting a compute node through srun (-p cpu, 4 CPUs) to run $(basename "$0")..."
     if [ -t 0 ]; then
         exec srun -p cpu --cpus-per-task=4 --time=01:30:00 --pty bash "$0" "$@"
     else
@@ -26,8 +26,8 @@ if [ -z "${SLURM_JOB_ID:-}" ] && command -v srun &> /dev/null; then
     fi
 fi
 
-# 2. โหลดโมดูล GROMACS อัตโนมัติ
-echo "🔄 กำลังโหลดโมดูล gromacs_gpu อัตโนมัติ..."
+# 2. Load the GROMACS module automatically
+echo "🔄 Loading the gromacs_gpu module..."
 if command -v module &> /dev/null; then
     module purge
     module load gromacs_gpu || true
@@ -41,7 +41,7 @@ fi
 SCRIPT_START_TS=$(date +%s)
 echo "START_TS=${SCRIPT_START_TS}" > "${LOG_ANALYZE}"
 
-# ฟังก์ชันวาดแถบ Progress Bar
+# Function: draw the progress bar
 draw_bar() {
     local PCT=$1
     local FILLED=$(awk "BEGIN {f=int(($PCT / 100) * 20); if(f>20) f=20; if(f<0) f=0; print f}")
@@ -52,7 +52,7 @@ draw_bar() {
     printf "[%s] %5.1f%%" "$BAR" "$PCT"
 }
 
-# ฟังก์ชันรันคำสั่ง GROMACS พร้อมแสดง % และเวลาที่เหลือสดบนหน้าจอ
+# Function: run a GROMACS command with live % and time remaining
 run_gmx_with_live_progress() {
     local STEP_NUM="$1"
     local TOTAL_STEPS="$2"
@@ -64,13 +64,13 @@ run_gmx_with_live_progress() {
     echo "CURRENT_NAME=${STEP_NAME}" >> "${LOG_ANALYZE}"
     echo ""
     echo "--------------------------------------------------------------------------------"
-    echo "▶️  ขั้นตอนที่ [${STEP_NUM}/${TOTAL_STEPS}]: ${STEP_NAME}"
+    echo "▶️  Step [${STEP_NUM}/${TOTAL_STEPS}]: ${STEP_NAME}"
     echo "--------------------------------------------------------------------------------"
 
     rm -f "${STEP_LOG}"
     local STEP_START_TS=$(date +%s)
 
-    # รันคำสั่ง GROMACS ใน Background และบันทึกเอาต์พุตลงไฟล์ชั่วคราวเพื่อดึงเวลาเฟรม
+    # Run the GROMACS command in the background and write output to a temp file to read the frame time
     ( printf "%b\n" "${INPUT_STR}" | "$@" ) > "${STEP_LOG}" 2>&1 &
     local CMD_PID=$!
 
@@ -89,33 +89,33 @@ run_gmx_with_live_progress() {
         local NOW_TS=$(date +%s)
         local STEP_ELAPSED=$((NOW_TS - STEP_START_TS))
 
-        local ETA_STR="กำลังคำนวณเวลา..."
+        local ETA_STR="estimating time..."
         if [ "$STEP_ELAPSED" -gt 2 ] && [ "$(awk "BEGIN {print ($STEP_PCT > 1.0)}")" -eq 1 ]; then
             local REM_SEC=$(awk "BEGIN {print int(($STEP_ELAPSED / $STEP_PCT) * (100.0 - $STEP_PCT))}")
             local REM_MIN=$((REM_SEC / 60))
             local REM_S=$((REM_SEC % 60))
-            ETA_STR=$(printf "เหลืออีก ~%02d:%02d นาที" "$REM_MIN" "$REM_S")
+            ETA_STR=$(printf "~%02d:%02d min left" "$REM_MIN" "$REM_S")
         fi
 
         local BAR_STR=$(draw_bar "$STEP_PCT")
-        printf "\r⏳ ขั้นนี้: %s | รวมทั้งหมด: %5.1f%% | เฟรม: %8s/%s ps | ⏱️  %s   " \
+        printf "\r⏳ This step: %s | Overall: %5.1f%% | Frame: %8s/%s ps | ⏱️  %s   " \
             "$BAR_STR" "$TOTAL_PCT" "${LAST_T:-0}" "$END_TIME" "$ETA_STR"
 
         sleep 1
     done
 
-    # ตรวจสอบว่าคำสั่งรันสำเร็จหรือไม่
+    # Check whether the command succeeded
     if wait "$CMD_PID"; then
         cat "${STEP_LOG}" >> "${LOG_ANALYZE}"
         local NOW_TS=$(date +%s)
         local STEP_ELAPSED=$((NOW_TS - STEP_START_TS))
         local TOTAL_PCT=$(awk "BEGIN {printf \"%.1f\", ($STEP_NUM / $TOTAL_STEPS) * 100}")
         local BAR_DONE=$(draw_bar 100)
-        printf "\r✅ ขั้นนี้: %s | รวมทั้งหมด: %5.1f%% | เฟรม: %8s/%s ps | เสร็จใน %d วินาที!          \n" \
+        printf "\r✅ This step: %s | Overall: %5.1f%% | Frame: %8s/%s ps | Done in %d s!          \n" \
             "$BAR_DONE" "$TOTAL_PCT" "$END_TIME" "$END_TIME" "$STEP_ELAPSED"
     else
-        echo -e "\n❌ เกิดข้อผิดพลาดในขั้นตอนที่ [${STEP_NUM}/${TOTAL_STEPS}]: ${STEP_NAME}"
-        echo "--- รายละเอียดข้อความแจ้งเตือนจาก GROMACS ---"
+        echo -e "\n❌ Error in step [${STEP_NUM}/${TOTAL_STEPS}]: ${STEP_NAME}"
+        echo "--- GROMACS message details ---"
         cat "${STEP_LOG}"
         rm -f "${STEP_LOG}"
         exit 1
@@ -124,33 +124,33 @@ run_gmx_with_live_progress() {
 }
 
 echo "================================================================================"
-echo " 🚀 เริ่มการวิเคราะห์ผล MD Simulation 200 ns (ทั้งหมด 7 ขั้นตอน)"
+echo " 🚀 Starting the 200 ns MD simulation analysis (7 steps)"
 echo "================================================================================"
 
-run_gmx_with_live_progress 1 7 "แก้ปัญหา PBC และจัดโปรตีนให้อยู่กึ่งกลางกล่อง (Center Trajectory)" "1\n0" \
+run_gmx_with_live_progress 1 7 "Fix PBC and center the protein in the box (Center Trajectory)" "1\n0" \
     ${GMX_CMD} trjconv -f ${PREFIX}.xtc -s ${PREFIX}.tpr -n index.ndx -pbc mol -ur compact -center -o new_${PREFIX}.xtc
 
-run_gmx_with_live_progress 2 7 "คำนวณค่า RMSD (Backbone)" "4\n4" \
+run_gmx_with_live_progress 2 7 "Calculate RMSD (Backbone)" "4\n4" \
     ${GMX_CMD} rms -f new_${PREFIX}.xtc -s ${PREFIX}.tpr -o rmsd_${PREFIX}.xvg -b 0 -e ${END_TIME}
 
-run_gmx_with_live_progress 3 7 "คำนวณค่า RMSF (Protein)" "1" \
+run_gmx_with_live_progress 3 7 "Calculate RMSF (Protein)" "1" \
     ${GMX_CMD} rmsf -f new_${PREFIX}.xtc -s ${PREFIX}.tpr -o rmsf_${PREFIX}.xvg -oq rmsf_${PREFIX}.pdb -res -b 0 -e ${END_TIME}
 
-run_gmx_with_live_progress 4 7 "ดึงโครงสร้าง Snapshot ทุก 1 ns (Protein)" "1" \
+run_gmx_with_live_progress 4 7 "Extract a snapshot structure every 1 ns (Protein)" "1" \
     ${GMX_CMD} trjconv -f new_${PREFIX}.xtc -s ${PREFIX}.tpr -o ${PREFIX}.pdb -pbc mol -sep -ur compact -b 0 -e ${END_TIME} -dt 1000
 
-run_gmx_with_live_progress 5 7 "คำนวณ Radius of Gyration (Protein)" "1" \
+run_gmx_with_live_progress 5 7 "Calculate Radius of Gyration (Protein)" "1" \
     ${GMX_CMD} gyrate -s ${PREFIX}.tpr -f new_${PREFIX}.xtc -o Gyrate.xvg
 
-run_gmx_with_live_progress 6 7 "วิเคราะห์พันธะไฮโดรเจนภายในโปรตีน (Intra-protein H-bonds)" "1\n1" \
+run_gmx_with_live_progress 6 7 "Analyze intra-protein hydrogen bonds (Intra-protein H-bonds)" "1\n1" \
     ${GMX_CMD} hbond -f new_${PREFIX}.xtc -s ${PREFIX}.tpr -n index.ndx -num hbnum_intra_Pro.xvg
 
-run_gmx_with_live_progress 7 7 "จัดกลุ่มโครงสร้าง Clustering (Backbone & Protein)" "4\n1" \
+run_gmx_with_live_progress 7 7 "Cluster structures (Backbone & Protein)" "4\n1" \
     ${GMX_CMD} cluster -f new_${PREFIX}.xtc -s ${PREFIX}.tpr -method gromos -cl cluster.pdb -g cluster.log -cutoff 0.15 -b 0 -e ${END_TIME} -dt 2000
 
 echo "STATUS=COMPLETED" >> "${LOG_ANALYZE}"
 TOTAL_ELAPSED=$(( $(date +%s) - SCRIPT_START_TS ))
 echo ""
 echo "================================================================================"
-echo " 🎉 การวิเคราะห์ผล 200 ns ทั้ง 7 ขั้นตอนเสร็จสมบูรณ์ 100% และคืนโหนดคำนวณอัตโนมัติ! (ใช้เวลารวม $((TOTAL_ELAPSED / 60)) นาที $((TOTAL_ELAPSED % 60)) วินาที)"
+echo " 🎉 All 7 analysis steps for 200 ns are complete and the compute node has been released! (total $((TOTAL_ELAPSED / 60)) min $((TOTAL_ELAPSED % 60)) s)"
 echo "================================================================================"

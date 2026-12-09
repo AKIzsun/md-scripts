@@ -5,21 +5,21 @@ integrator  = md        ; leap-frog integrator
 nsteps      = 50000000  ; 0.002 ps * 50,000,000 = 100,000 ps (100 ns)
 dt          = 0.002     ; 2 fs
 ; Output control
-nstxout             = 0         ; ปิดการเขียนไฟล์ .trr ขนาดใหญ่ (ลดคอขวด Disk I/O และให้ GPU ทำงานต่อเนื่อง 100%)
-nstvout             = 0         ; ปิดการเขียนความเร็วลง .trr (จำเป็นเพื่อให้ -update gpu ทำงานบนการ์ดจอได้เต็มที่)
-nstfout             = 0         ; ปิดการเขียนแรงลง .trr
-nstenergy           = 5000      ; บันทึกพลังงานทุก 10.0 ps
-nstlog              = 5000      ; อัปเดตไฟล์ log ทุก 10.0 ps
+nstxout             = 0         ; Do not write large .trr files (reduces disk I/O bottleneck and keeps the GPU 100% busy)
+nstvout             = 0         ; Do not write velocities to .trr (needed for -update gpu to run fully on the GPU)
+nstfout             = 0         ; Do not write forces to .trr
+nstenergy           = 5000      ; Save energies every 10.0 ps
+nstlog              = 5000      ; Update the log file every 10.0 ps
 nstxtcout           = 1000      ; write .xtc trajectory every 2.0 ps (50,000 frames total for 100 ns)
 ; Bond parameters
 continuation    = yes           ; continuing from NPT
 constraint_algorithm = lincs    ; holonomic constraints
-constraints     = h-bonds       ; ล็อกเฉพาะพันธะกับ H (มาตรฐาน AMBER ff14SB และจำเป็นเพื่อให้ GPU LINCS / -update gpu ทำงานได้ 100%)
+constraints     = h-bonds       ; Constrain bonds to H only (AMBER ff14SB standard, required for GPU LINCS / -update gpu)
 lincs_iter      = 1             ; accuracy of LINCS
 lincs_order     = 4             ; also related to accuracy
 ; Neighborsearching
 ns_type         = grid      ; search neighboring grid cells
-nstlist         = 100       ; ปรับเป็น 100 ก้าว เพื่อให้การ์ดจอ H100 คำนวณตารางอะตอมเพื่อนบ้านได้อย่างเต็มประสิทธิภาพ
+nstlist         = 100       ; Set to 100 steps so the H100 builds neighbor lists at full efficiency
 rcoulomb        = 1.4       ; short-range electrostatic cutoff (in nm)
 rvdw            = 1.4       ; short-range van der Waals cutoff (in nm)
 ; Electrostatics
@@ -32,7 +32,7 @@ tc-grps     = Protein_UNL Water_and_ions    ; two coupling groups - more accurat
 tau_t       = 0.1   0.1                     ; time constant, in ps
 ref_t       = 300   300                     ; reference temperature, one for each group, in K
 ; Pressure coupling
-pcoupl      = C-rescale                     ; Stochastic cell rescaling (ให้สมดุล NPT เทียบเท่า Parrinello-Rahman และรองรับ -update gpu ใน GROMACS 2022)
+pcoupl      = C-rescale                     ; Stochastic cell rescaling (NPT ensemble equivalent to Parrinello-Rahman, supports -update gpu in GROMACS 2022)
 pcoupltype  = isotropic                     ; uniform scaling of box vectors
 tau_p       = 2.0                           ; time constant, in ps
 ref_p       = 1.0                           ; reference pressure, in bar

@@ -2,31 +2,31 @@
 set -e
 
 # ==============================================================================
-# สคริปต์อัตโนมัติ: รัน gmx_MMPBSA ผ่าน srun (สำหรับผลรัน 100 ns)
-# แสดงขั้นตอนย่อยที่กำลังทำ [1/6]-[6/6], เปอร์เซ็นต์เฉพาะส่วน, เปอร์เซ็นต์รวม (%)
-# และเวลาที่เหลือ (ETA) สดบนหน้าจอ พร้อมออกจากโหนด (exit srun) อัตโนมัติเมื่อเสร็จ!
+# Automated script: run gmx_MMPBSA through srun (for the 100 ns run)
+# Shows the current sub-step [1/6]-[6/6], per-part percentage, overall percentage (%)
+# and live time remaining (ETA), then leaves the node (exit srun) automatically when done!
 # ==============================================================================
 
-# --- ตั้งค่าพารามิเตอร์ตรงนี้ ---
+# --- Set parameters here ---
 SYS="7TLL_C1"
-PREFIX="${SYS}_100"                  # ชื่อไฟล์จาก Production MD 100 ns
-LIG_MOL2="C1.mol2"                   # ไฟล์ .mol2 ของลิแกนด์ที่ได้จากขั้นตอนที่ 1
-PRO_GROUP=1                          # หมายเลขกลุ่มของ Protein ใน index.ndx (ปกติคือ 1)
-LIG_GROUP=13                         # หมายเลขกลุ่มของ Ligand ใน index.ndx (เช่น 13 หรือ 15)
-CONDA_ENV="gmxMMPBSA"                # ชื่อ Conda environment ที่ติดตั้ง gmx_MMPBSA ไว้
+PREFIX="${SYS}_100"                  # File name from the 100 ns Production MD
+LIG_MOL2="C1.mol2"                   # Ligand .mol2 file from step 1
+PRO_GROUP=1                          # Protein group number in index.ndx (normally 1)
+LIG_GROUP=13                         # Ligand group number in index.ndx (e.g. 13 or 15)
+CONDA_ENV="gmxMMPBSA"                # Conda environment where gmx_MMPBSA is installed
 OUT_DAT="FINAL_RESULTS_MMPBSA_90_100.dat"
 OUT_CSV="FINAL_RESULTS_MMPBSA_90_100.csv"
 
-SRUN_PART="cpu"                      # พาร์ติชันที่ใช้รัน srun
-SRUN_CPUS=16                         # จำนวน CPU cores ที่ขอใช้รันขนาน (ปรับได้สูงสุด 32 บนพาร์ติชัน cpu)
-SRUN_TIME="12:00:00"                 # เวลาสูงสุดที่ขอรันผ่าน srun
-AUTO_EXIT_PTY="yes"                  # ออกจากหน้าต่าง srun --pty bash อัตโนมัติหลังรันเสร็จ (yes/no)
+SRUN_PART="cpu"                      # Partition used for srun
+SRUN_CPUS=16                         # CPU cores requested for the parallel run (up to 32 on the cpu partition)
+SRUN_TIME="12:00:00"                 # Maximum run time requested through srun
+AUTO_EXIT_PTY="yes"                  # Exit the srun --pty bash session automatically when done (yes/no)
 # ------------------------------------------------
 
 if [ -z "$SLURM_JOB_ID" ] && [ "$1" != "--inside-srun" ]; then
     echo "================================================================================"
-    echo " 🚀 กำลังขอโหนดคำนวณผ่าน srun (-p ${SRUN_PART}, ${SRUN_CPUS} CPUs, เวลา ${SRUN_TIME})..."
-    echo "    (เมื่อคำนวณเสร็จ ระบบจะออกจาก srun กลับสู่ Login Node อัตโนมัติ)"
+    echo " 🚀 Requesting a compute node through srun (-p ${SRUN_PART}, ${SRUN_CPUS} CPUs, time ${SRUN_TIME})..."
+    echo "    (When the calculation finishes, srun exits back to the Login Node automatically)"
     echo "================================================================================"
     exec srun -p "${SRUN_PART}" --nodes=1 --ntasks="${SRUN_CPUS}" --cpus-per-task=1 --time="${SRUN_TIME}" bash "$0" --inside-srun
 fi
@@ -34,7 +34,7 @@ fi
 NP=${SLURM_NTASKS:-${SLURM_CPUS_PER_TASK:-${SRUN_CPUS}}}
 
 echo "================================================================================"
-echo " ⚙️  เตรียมสภาพแวดล้อมสำหรับ gmx_MMPBSA บนโหนด $(hostname) (ใช้ ${NP} CPU cores)"
+echo " ⚙️  Setting up the gmx_MMPBSA environment on node $(hostname) (using ${NP} CPU cores)"
 echo "================================================================================"
 if command -v module &> /dev/null; then
     module purge
@@ -108,7 +108,7 @@ LOG_RUN="mmpbsa_srun.log"
 rm -rf "${LOG_RUN}" _GMXMMPBSA_* \#* gmx_MMPBSA.log 2>/dev/null || true
 START_TS=$(date +%s)
 
-echo " 🚀 เริ่มคำนวณ gmx_MMPBSA (เป้าหมาย: ${TOTAL_FRAMES} เฟรม x 3 ส่วน = ${TOTAL_STEPS_MMPBSA} เฟรมย่อย)"
+echo " 🚀 Starting gmx_MMPBSA (target: ${TOTAL_FRAMES} frames x 3 parts = ${TOTAL_STEPS_MMPBSA} sub-frames)"
 echo "--------------------------------------------------------------------------------"
 
 "${CONDA_PREFIX}/bin/mpirun" -np "${NP}" "${CONDA_PREFIX}/bin/gmx_MMPBSA" ${MPI_FLAG} -O \
@@ -144,35 +144,35 @@ while kill -0 "$CMD_PID" 2>/dev/null; do
 
     STAGE_SHORT=""
     OVERALL_PCT="1.00"
-    ETA_STR="ใช้เวลาไป ${ELAPSED_MIN}m${ELAPSED_SEC}s"
+    ETA_STR="elapsed ${ELAPSED_MIN}m${ELAPSED_SEC}s"
 
     if [ "${NUM_RANKS:-0}" -eq 0 ]; then
         if grep -qiE "Building AMBER topologies|parmchk2|tleap|parmed" "gmx_MMPBSA.log" "${LOG_RUN}" 2>/dev/null; then
-            STAGE_SHORT="[2/6 สร้าง AMBER Topology]"
+            STAGE_SHORT="[2/6 Building AMBER Topology]"
             OVERALL_PCT="6.00"
         elif grep -qiE "Preparing trajectories|Cleaning normal|trjconv" "gmx_MMPBSA.log" "${LOG_RUN}" 2>/dev/null; then
-            STAGE_SHORT="[2/6 สกัดเฟรม Trajectory]"
+            STAGE_SHORT="[2/6 Extracting Trajectory frames]"
             OVERALL_PCT="3.00"
         else
-            STAGE_SHORT="[1/6 เริ่มต้นและเช็กไฟล์]"
+            STAGE_SHORT="[1/6 Starting and checking files]"
             OVERALL_PCT="1.00"
         fi
     else
         if grep -qiE "Parsing results|Writing Final|Calculating Interaction Entropy" "gmx_MMPBSA.log" "${LOG_RUN}" 2>/dev/null || [ "$DONE_TOTAL" -ge "$TOTAL_STEPS_MMPBSA" ]; then
-            STAGE_SHORT="[6/6 สรุปผลและคำนวณ Entropy]"
+            STAGE_SHORT="[6/6 Summarizing and computing Entropy]"
             OVERALL_PCT="99.00"
-            ETA_STR="เหลือ ~1 นาที (รันไป ${ELAPSED_MIN}m)"
+            ETA_STR="~1 min left (running for ${ELAPSED_MIN}m)"
         elif [ -n "$(ls _GMXMMPBSA_ligand_pb.mdout.* 2>/dev/null)" ]; then
             LIG_PCT=$(awk "BEGIN {printf \"%.0f\", ($DONE_LIG / $TOTAL_FRAMES) * 100}")
-            STAGE_SHORT="[5/6 คำนวณ Ligand ${LIG_PCT}%]"
+            STAGE_SHORT="[5/6 Computing Ligand ${LIG_PCT}%]"
             OVERALL_PCT=$(awk "BEGIN {printf \"%.2f\", 8.0 + (($DONE_TOTAL / $TOTAL_STEPS_MMPBSA) * 90.0)}")
         elif [ -n "$(ls _GMXMMPBSA_receptor_pb.mdout.* 2>/dev/null)" ]; then
             REC_PCT=$(awk "BEGIN {printf \"%.0f\", ($DONE_REC / $TOTAL_FRAMES) * 100}")
-            STAGE_SHORT="[4/6 คำนวณ Receptor ${REC_PCT}%]"
+            STAGE_SHORT="[4/6 Computing Receptor ${REC_PCT}%]"
             OVERALL_PCT=$(awk "BEGIN {printf \"%.2f\", 8.0 + (($DONE_TOTAL / $TOTAL_STEPS_MMPBSA) * 90.0)}")
         else
             COM_PCT=$(awk "BEGIN {printf \"%.0f\", ($DONE_COM / $TOTAL_FRAMES) * 100}")
-            STAGE_SHORT="[3/6 คำนวณ Complex ${COM_PCT}%]"
+            STAGE_SHORT="[3/6 Computing Complex ${COM_PCT}%]"
             OVERALL_PCT=$(awk "BEGIN {printf \"%.2f\", 8.0 + (($DONE_TOTAL / $TOTAL_STEPS_MMPBSA) * 90.0)}")
         fi
 
@@ -180,7 +180,7 @@ while kill -0 "$CMD_PID" 2>/dev/null; do
             REM_SEC=$(awk "BEGIN {print int(($ELAPSED / $DONE_TOTAL) * ($TOTAL_STEPS_MMPBSA - $DONE_TOTAL))}")
             REM_MIN=$(awk "BEGIN {printf \"%.1f\", $REM_SEC / 60}")
             REM_HR=$(awk "BEGIN {printf \"%.2f\", $REM_SEC / 3600}")
-            ETA_STR="เหลือ ~${REM_MIN} นาที (${REM_HR} ชม.)"
+            ETA_STR="~${REM_MIN} min left (${REM_HR} h)"
         fi
     fi
 
@@ -194,12 +194,12 @@ done
 if wait "$CMD_PID"; then
     TOTAL_ELAPSED=$(( $(date +%s) - START_TS ))
     BAR_DONE=$(draw_bar 100)
-    printf "\r✅ %s | [6/6 เสร็จสมบูรณ์ 100%%]       | C:%d/%d R:%d/%d L:%d/%d | ใช้เวลารวม %d นาที %d วินาที!     \n" \
+    printf "\r✅ %s | [6/6 Complete 100%%]       | C:%d/%d R:%d/%d L:%d/%d | Total time %d min %d s!     \n" \
         "$BAR_DONE" "$TOTAL_FRAMES" "$TOTAL_FRAMES" "$TOTAL_FRAMES" "$TOTAL_FRAMES" "$TOTAL_FRAMES" "$TOTAL_FRAMES" \
         "$((TOTAL_ELAPSED / 60))" "$((TOTAL_ELAPSED % 60))"
     echo "================================================================================"
-    echo " 🎉 คำนวณ gmx_MMPBSA เสร็จสมบูรณ์! ผลลัพธ์บันทึกอยู่ที่: ${OUT_DAT} และ ${OUT_CSV}"
-    echo " 🚪 กำลังออกจากโหนดคำนวณ (exit srun) อัตโนมัติ..."
+    echo " 🎉 gmx_MMPBSA complete! Results saved to: ${OUT_DAT} and ${OUT_CSV}"
+    echo " 🚪 Leaving the compute node (exit srun) automatically..."
     echo "================================================================================"
 
     if [ "$1" != "--inside-srun" ] && [ -n "$SLURM_JOB_ID" ] && [ "$AUTO_EXIT_PTY" == "yes" ]; then
@@ -208,7 +208,7 @@ if wait "$CMD_PID"; then
     fi
     exit 0
 else
-    echo -e "\n❌ เกิดข้อผิดพลาดระหว่างรัน gmx_MMPBSA! รายละเอียดจาก ${LOG_RUN}:"
+    echo -e "\n❌ Error while running gmx_MMPBSA! Details from ${LOG_RUN}:"
     tail -n 25 "${LOG_RUN}"
     exit 1
 fi

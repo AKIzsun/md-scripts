@@ -1,18 +1,18 @@
 #!/bin/bash
 # ==============================================================================
-# สคริปต์ตรวจสอบประวัติการรันงาน วันเวลาเริ่ม-จบ การใช้ทรัพยากร และคำนวณค่าใช้จ่ายบน CMU Erawan
-# วิธีใช้งาน:
-#   bash check_cost.sh                        # แสดงเฉพาะงานที่ COMPLETED ตั้งแต่วันที่ 2026-10-25
-#   bash check_cost.sh 2026-10-25 ALL         # แสดงทุกสถานะ (COMPLETED, RUNNING, CANCELLED, FAILED)
-#   bash check_cost.sh 2026-11-01 COMPLETED   # กำหนดวันเริ่มต้นเอง
+# Show job history, start/end times, resource usage and cost on CMU Erawan
+# Usage:
+#   bash check_cost.sh                        # Show only COMPLETED jobs since 2026-10-25
+#   bash check_cost.sh 2026-10-25 ALL         # Show all states (COMPLETED, RUNNING, CANCELLED, FAILED)
+#   bash check_cost.sh 2026-11-01 COMPLETED   # Set your own start date
 # ==============================================================================
 
 START_DATE="${1:-2026-10-25}"
 FILTER_MODE="${2:-COMPLETED}"
 
 echo "==========================================================================================================================================="
-echo " 📊 รายงานการใช้ทรัพยากร วันเวลารันงาน และค่าใช้จ่ายเครดิต CMU Erawan (ตั้งแต่วันที่ ${START_DATE} | โหมด: ${FILTER_MODE})"
-echo "    เรทคำนวณ: GPU = 5.00 บาท/ชม. | CPU = 0.25 บาท/คอร์/ชม."
+echo " 📊 CMU Erawan resource usage, run times and credit cost report (since ${START_DATE} | mode: ${FILTER_MODE})"
+echo "    Rates: GPU = 5.00 THB/hour | CPU = 0.25 THB/core/hour"
 echo "==========================================================================================================================================="
 
 sacct -X -S "${START_DATE}" -n -P --format="JobID,JobName,Partition,AllocCPUS,AllocTRES,Start,End,Elapsed,State" | awk -F'|' -v mode="${FILTER_MODE}" '
@@ -63,17 +63,17 @@ BEGIN {
     else total_other += cost
     count++
 
-    printf "%-8s %-16s %-9s %-19s %-19s %4d %4d %-10s %-11s %9.2f บาท\n", jobid, jobname, part, start_dt, end_dt, cpus, gpus, $8, state, cost
+    printf "%-8s %-16s %-9s %-19s %-19s %4d %4d %-10s %-11s %9.2f THB\n", jobid, jobname, part, start_dt, end_dt, cpus, gpus, $8, state, cost
 }
 END {
     printf "-------------------------------------------------------------------------------------------------------------------------------------------\n"
     if (mode == "COMPLETED") {
-        printf " 💰 รวมค่าใช้จ่ายงานที่ COMPLETED ทั้งหมด (%d งาน): %.2f บาท\n", count, total_completed
+        printf " 💰 Total cost of all COMPLETED jobs (%d jobs): %.2f THB\n", count, total_completed
     } else {
-        printf " ✅ รวมงานที่ COMPLETED         : %9.2f บาท\n", total_completed
-        printf " ⏳ รวมงานที่กำลัง RUNNING       : %9.2f บาท (สะสมถึงปัจจุบัน)\n", total_running
-        printf " ⚠️  รวมงานที่ถูกยกเลิก/ล้มเหลว     : %9.2f บาท\n", total_other
-        printf " 💰 รวมค่าใช้จ่ายสุทธิทั้งหมด (%4d งาน): %9.2f บาท\n", count, (total_completed + total_running + total_other)
+        printf " ✅ Total of COMPLETED jobs         : %9.2f THB\n", total_completed
+        printf " ⏳ Total of RUNNING jobs           : %9.2f THB (accumulated so far)\n", total_running
+        printf " ⚠️  Total of cancelled/failed jobs  : %9.2f THB\n", total_other
+        printf " 💰 Grand total cost (%4d jobs)     : %9.2f THB\n", count, (total_completed + total_running + total_other)
     }
     printf "===========================================================================================================================================\n"
 }'

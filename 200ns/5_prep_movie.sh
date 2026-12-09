@@ -2,22 +2,22 @@
 set -e
 
 # ==============================================================================
-# สคริปต์อัตโนมัติที่ 5: เตรียมไฟล์สำหรับทำวิดีโอ (ตัดน้ำออก + ล็อกโปรตีนให้นิ่ง + ลดขนาดไฟล์)
-# แสดงแถบความคืบหน้า (Progress Bar), เปอร์เซ็นต์ (%) และเวลาที่เหลือ (ETA) สดบนหน้าจอทันที
-# วิธีรัน (รันจาก Login Node ได้เลย ไม่ต้องเปิด srun หรือโหลดโมดูลเอง):
+# Automated script 5: prepare files for movie making (strip water + fix the protein in place + reduce file size)
+# Shows a live progress bar, percentage (%) and estimated time remaining (ETA)
+# How to run (directly from the Login Node; no need to open srun or load modules yourself):
 #   bash 5_prep_movie.sh
 # ==============================================================================
 
 SYS="4i22_CEV5"
-PREFIX="${SYS}_200"       # ชื่อไฟล์จาก Production MD 200 ns
-DT_MOVIE="200"            # ดึงเฟรมทุกๆ 200 ps (0.2 ns) -> 200 ns จะได้ 1,000 เฟรมที่ลื่นและไฟล์เล็ก
+PREFIX="${SYS}_200"       # File name from the 200 ns Production MD
+DT_MOVIE="200"            # Take a frame every 200 ps (0.2 ns) -> 200 ns gives 1,000 smooth frames in a small file
 END_TIME="200000"         # 200,000 ps = 200 ns
 LOG_MOVIE="prep_movie.log"
 STEP_LOG=".gmx_movie_step.tmp"
 
-# 1. หากยังไม่ได้อยู่บนโหนดคำนวณ (รันจาก Login Node โดยตรง) ให้ขอโหนดคำนวณผ่าน srun อัตโนมัติ
+# 1. If not yet on a compute node (run directly from the Login Node), request one through srun automatically
 if [ -z "${SLURM_JOB_ID:-}" ] && command -v srun &> /dev/null; then
-    echo "🖥️  กำลังขอโหนดคำนวณอัตโนมัติผ่าน srun (-p cpu, 4 CPUs) เพื่อรัน $(basename "$0")..."
+    echo "🖥️  Requesting a compute node through srun (-p cpu, 4 CPUs) to run $(basename "$0")..."
     if [ -t 0 ]; then
         exec srun -p cpu --cpus-per-task=4 --time=01:00:00 --pty bash "$0" "$@"
     else
@@ -25,8 +25,8 @@ if [ -z "${SLURM_JOB_ID:-}" ] && command -v srun &> /dev/null; then
     fi
 fi
 
-# 2. โหลดโมดูล GROMACS อัตโนมัติ
-echo "🔄 กำลังโหลดโมดูล gromacs_gpu อัตโนมัติ..."
+# 2. Load the GROMACS module automatically
+echo "🔄 Loading the gromacs_gpu module..."
 if command -v module &> /dev/null; then
     module purge
     module load gromacs_gpu || true
@@ -62,7 +62,7 @@ run_movie_step_live() {
     echo "CURRENT_NAME=${STEP_NAME}" >> "${LOG_MOVIE}"
     echo ""
     echo "--------------------------------------------------------------------------------"
-    echo "▶️  ขั้นตอนที่ [${STEP_NUM}/${TOTAL_STEPS}]: ${STEP_NAME}"
+    echo "▶️  Step [${STEP_NUM}/${TOTAL_STEPS}]: ${STEP_NAME}"
     echo "--------------------------------------------------------------------------------"
 
     rm -f "${STEP_LOG}"
@@ -88,16 +88,16 @@ run_movie_step_live() {
         local NOW_TS=$(date +%s)
         local STEP_ELAPSED=$((NOW_TS - STEP_START_TS))
 
-        local ETA_STR="กำลังประมวลผล..."
+        local ETA_STR="processing..."
         if [ "$TARGET_PS" -gt 0 ] && [ "$STEP_ELAPSED" -gt 2 ] && [ "$(awk "BEGIN {print ($STEP_PCT > 1.0)}")" -eq 1 ]; then
             local REM_SEC=$(awk "BEGIN {print int(($STEP_ELAPSED / $STEP_PCT) * (100.0 - $STEP_PCT))}")
             local REM_MIN=$((REM_SEC / 60))
             local REM_S=$((REM_SEC % 60))
-            ETA_STR=$(printf "เหลืออีก ~%02d:%02d นาที" "$REM_MIN" "$REM_S")
+            ETA_STR=$(printf "~%02d:%02d min left" "$REM_MIN" "$REM_S")
         fi
 
         local BAR_STR=$(draw_bar "$STEP_PCT")
-        printf "\r⏳ ขั้นนี้: %s | รวมทั้งหมด: %5.1f%% | เฟรม: %8s/%s ps | ⏱️  %s   " \
+        printf "\r⏳ This step: %s | Overall: %5.1f%% | Frame: %8s/%s ps | ⏱️  %s   " \
             "$BAR_STR" "$TOTAL_PCT" "${LAST_T:-0}" "$TARGET_PS" "$ETA_STR"
 
         sleep 1
@@ -109,7 +109,7 @@ run_movie_step_live() {
         local STEP_ELAPSED=$((NOW_TS - STEP_START_TS))
         local TOTAL_PCT=$(awk "BEGIN {printf \"%.1f\", ($STEP_NUM / $TOTAL_STEPS) * 100}")
         local BAR_DONE=$(draw_bar 100)
-        printf "\r✅ ขั้นนี้: %s | รวมทั้งหมด: %5.1f%% | เฟรม: %8s/%s ps | เสร็จใน %d วินาที!          \n" \
+        printf "\r✅ This step: %s | Overall: %5.1f%% | Frame: %8s/%s ps | Done in %d s!          \n" \
             "$BAR_DONE" "$TOTAL_PCT" "$TARGET_PS" "$TARGET_PS" "$STEP_ELAPSED"
     else
         rm -f "${STEP_LOG}"
@@ -119,27 +119,27 @@ run_movie_step_live() {
 }
 
 echo "================================================================================"
-echo " 🎬 เริ่มการเตรียมไฟล์สำหรับเรนเดอร์วิดีโอ 3 มิติ (ทั้งหมด 3 ขั้นตอน)"
+echo " 🎬 Starting file preparation for 3D movie rendering (3 steps)"
 echo "================================================================================"
 
-# ขั้นตอนที่ 1: ดึงเฟรมเริ่มต้น (ใช้กลุ่ม non-Water เพื่อให้จำนวนอะตอมตรงกับขั้นตอนที่ 2 และ 3)
-run_movie_step_live 1 3 "สร้างไฟล์โครงสร้างอ้างอิงที่ตัดน้ำออก (movie_structure.pdb)" 0 "non-Water" \
+# Step 1: extract the first frame (non-Water group, so the atom count matches steps 2 and 3)
+run_movie_step_live 1 3 "Create the water-free reference structure (movie_structure.pdb)" 0 "non-Water" \
     ${GMX_CMD} trjconv -f new_${PREFIX}.xtc -s ${PREFIX}.tpr -n index.ndx -dump 0 -o movie_structure.pdb
 
-# ขั้นตอนที่ 2: สร้างไฟล์ .xtc ขนาดเล็ก (1,000 เฟรม) ที่ล็อกโปรตีนให้อยู่กับที่
-run_movie_step_live 2 3 "สร้างไฟล์ Trajectory ล็อกโปรตีน (movie_traj_200ns.xtc)" "${END_TIME}" "4\nnon-Water" \
+# Step 2: create a small .xtc file (1,000 frames) with the protein fixed in place
+run_movie_step_live 2 3 "Create the protein-fitted Trajectory (movie_traj_200ns.xtc)" "${END_TIME}" "4\nnon-Water" \
     ${GMX_CMD} trjconv -f new_${PREFIX}.xtc -s ${PREFIX}.tpr -n index.ndx -fit rot+trans -dt ${DT_MOVIE} -o movie_traj_200ns.xtc
 
-# ขั้นตอนที่ 3: สร้างไฟล์ Multi-model PDB (400 เฟรม)
-run_movie_step_live 3 3 "สร้างไฟล์ Multi-model PDB (movie_all_frames.pdb)" "${END_TIME}" "4\nnon-Water" \
+# Step 3: create a multi-model PDB file (400 frames)
+run_movie_step_live 3 3 "Create the multi-model PDB (movie_all_frames.pdb)" "${END_TIME}" "4\nnon-Water" \
     ${GMX_CMD} trjconv -f new_${PREFIX}.xtc -s ${PREFIX}.tpr -n index.ndx -fit rot+trans -dt 500 -o movie_all_frames.pdb
 
 echo "STATUS=COMPLETED" >> "${LOG_MOVIE}"
 TOTAL_ELAPSED=$(( $(date +%s) - SCRIPT_START_TS ))
 echo ""
 echo "================================================================================"
-echo " 🎉 เตรียมไฟล์สำหรับทำวิดีโอเสร็จสมบูรณ์ 100% และคืนโหนดคำนวณอัตโนมัติ! (ใช้เวลารวม $((TOTAL_ELAPSED / 60)) นาที $((TOTAL_ELAPSED % 60)) วินาที)"
-echo " ดาวน์โหลดไฟล์ต่อไปนี้ลงมาที่เครื่องคอมพิวเตอร์ของคุณ:"
-echo "   1) movie_structure.pdb + movie_traj_200ns.xtc (1,000 เฟรม ขนาดเล็ก แนะนำสำหรับ ChimeraX / VMD / PyMOL)"
-echo "   2) หรือ movie_all_frames.pdb (400 เฟรม รวมในไฟล์เดียว เปิดดูและเรนเดอร์วิดีโอได้ทันที)"
+echo " 🎉 Movie files are ready (100%) and the compute node has been released! (total $((TOTAL_ELAPSED / 60)) min $((TOTAL_ELAPSED % 60)) s)"
+echo " Download the following files to your computer:"
+echo "   1) movie_structure.pdb + movie_traj_200ns.xtc (1,000 frames, small, recommended for ChimeraX / VMD / PyMOL)"
+echo "   2) or movie_all_frames.pdb (400 frames in a single file, ready to view and render)"
 echo "================================================================================"

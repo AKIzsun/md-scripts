@@ -13,12 +13,12 @@ nstlog      = 500       ; update log file every 1.0 ps
 ; Bond parameters
 continuation    = yes           ; first dynamics run
 constraint_algorithm = lincs    ; holonomic constraints
-constraints     = h-bonds       ; ล็อกเฉพาะพันธะกับ H (มาตรฐาน AMBER ff14SB และรองรับ GPU LINCS)
+constraints     = h-bonds       ; Constrain bonds to H only (AMBER ff14SB standard, supports GPU LINCS)
 lincs_iter      = 1             ; accuracy of LINCS
 lincs_order     = 4             ; also related to accuracy
 ; Neighborsearching
 ns_type         = grid      ; search neighboring grid cells
-nstlist         = 200       ; ปรับเป็น 100 ก้าวสำหรับ GPU
+nstlist         = 200       ; Set to 100 steps for GPU
 rcoulomb        = 1.4       ; short-range electrostatic cutoff (in nm)
 rvdw            = 1.4       ; short-range van der Waals cutoff (in nm)
 ; Electrostatics
@@ -31,7 +31,7 @@ tc-grps     = Protein Non-Protein           ; two coupling groups for apo protei
 tau_t       = 0.1   0.1                     ; time constant, in ps
 ref_t       = 300   300                     ; reference temperature, one for each group, in K
 ; Pressure coupling
-pcoupl      = C-rescale                     ; Stochastic cell rescaling (เสถียรสูงสำหรับ NPT equilibration และรองรับ GPU)
+pcoupl      = C-rescale                     ; Stochastic cell rescaling (very stable for NPT equilibration, supports GPU)
 pcoupltype  = isotropic                     ; uniform scaling of box vectors
 tau_p       = 2.0                           ; time constant, in ps
 ref_p       = 1.0                           ; reference pressure, in bar

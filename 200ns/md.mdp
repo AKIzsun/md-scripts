@@ -3,24 +3,24 @@ cutoff-scheme = Verlet
 ; Run parameters
 integrator  = md        ; leap-frog integrator
 nsteps      = 100000000 ; 2 * 100000000 = 200000 ps (200 ns)
-dt          = 0.002     ; 2 fs (หากเปิด USE_HMR=1 ใน 2_solvate_and_em.sh สามารถปรับเป็น dt = 0.004 และ nsteps = 50000000 ได้)
+dt          = 0.002     ; 2 fs (if USE_HMR=1 is set in 2_solvate_and_em.sh, you can use dt = 0.004 and nsteps = 50000000)
 ; Output control
-nstxout             = 0         ; ปิดการเขียนไฟล์ .trr ขนาดใหญ่ (ลดคอขวด Disk I/O และให้ GPU ทำงานต่อเนื่อง 100%)
-nstvout             = 0         ; ปิดการเขียนความเร็วลง .trr (จำเป็นเพื่อให้ -update gpu ทำงานบนการ์ดจอได้เต็มที่)
-nstfout             = 0         ; ปิดการเขียนแรงลง .trr
-nstcalcenergy       = 500       ; ลดความถี่การดึงพลังงานรวมระหว่าง GPU-CPU (Global Reduction)
-nstenergy           = 5000      ; บันทึกพลังงานทุก 10.0 ps
-nstlog              = 5000      ; อัปเดตไฟล์ log ทุก 10.0 ps
-nstxout-compressed  = 5000      ; เก็บเฟรม .xtc ทุก 10.0 ps = 20,000 เฟรมสำหรับ 200 ns (ลดภาระ PCIe & Disk I/O ลง 5 เท่า)
+nstxout             = 0         ; Do not write large .trr files (reduces disk I/O bottleneck and keeps the GPU 100% busy)
+nstvout             = 0         ; Do not write velocities to .trr (needed for -update gpu to run fully on the GPU)
+nstfout             = 0         ; Do not write forces to .trr
+nstcalcenergy       = 500       ; Collect global energies less often between GPU and CPU (Global Reduction)
+nstenergy           = 5000      ; Save energies every 10.0 ps
+nstlog              = 5000      ; Update the log file every 10.0 ps
+nstxout-compressed  = 5000      ; Save an .xtc frame every 10.0 ps = 20,000 frames for 200 ns (5x less PCIe & disk I/O load)
 ; Bond parameters
 continuation    = yes           ; first dynamics run
 constraint_algorithm = lincs    ; holonomic constraints
-constraints     = h-bonds       ; ล็อกเฉพาะพันธะกับ H (มาตรฐาน AMBER ff14SB และจำเป็นเพื่อให้ GPU LINCS / -update gpu ทำงานได้ 100%)
+constraints     = h-bonds       ; Constrain bonds to H only (AMBER ff14SB standard, required for GPU LINCS / -update gpu)
 lincs_iter      = 1             ; accuracy of LINCS
 lincs_order     = 4             ; also related to accuracy
 ; Neighborsearching
 ns_type         = grid      ; search neighboring grid cells
-nstlist         = 200       ; ขยายเป็น 200 ก้าว เพื่อให้ชิป H100 คำนวณบนการ์ดจอยาวต่อเนื่องขึ้นโดยไม่ต้องซิงก์ตารางกับ CPU ถี่เกินไป
+nstlist         = 200       ; Raised to 200 steps so the H100 computes longer without frequent neighbor list syncs with the CPU
 rcoulomb        = 1.4       ; short-range electrostatic cutoff (in nm)
 rvdw            = 1.4       ; short-range van der Waals cutoff (in nm)
 ; Electrostatics
@@ -33,7 +33,7 @@ tc-grps     = Protein_UNL Water_and_ions    ; two coupling groups - more accurat
 tau_t       = 0.1   0.1                     ; time constant, in ps
 ref_t       = 300   300                     ; reference temperature, one for each group, in K
 ; Pressure coupling
-pcoupl      = C-rescale                     ; Stochastic cell rescaling (ให้สมดุล NPT เทียบเท่า Parrinello-Rahman และรองรับ -update gpu ใน GROMACS 2022)
+pcoupl      = C-rescale                     ; Stochastic cell rescaling (NPT ensemble equivalent to Parrinello-Rahman, supports -update gpu in GROMACS 2022)
 pcoupltype  = isotropic                     ; uniform scaling of box vectors
 tau_p       = 2.0                           ; time constant, in ps
 ref_p       = 1.0                           ; reference pressure, in bar

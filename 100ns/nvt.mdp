@@ -12,13 +12,13 @@ nstlog      = 500       ; update log file every 1.0 ps
 ; Bond parameters
 continuation    = no            ; first dynamics run
 constraint_algorithm = lincs    ; holonomic constraints
-constraints     = h-bonds       ; ล็อกเฉพาะพันธะกับ H (มาตรฐาน AMBER ff14SB และรองรับ GPU LINCS)
+constraints     = h-bonds       ; Constrain bonds to H only (AMBER ff14SB standard, supports GPU LINCS)
 lincs_iter      = 1             ; accuracy of LINCS
 lincs_order     = 4             ; also related to accuracy
 ; Neighborsearching
 cutoff-scheme = Verlet
 ns_type         = grid      ; search neighboring grid cells
-nstlist         = 100       ; ปรับเป็น 100 ก้าวสำหรับ GPU
+nstlist         = 100       ; Set to 100 steps for GPU
 rcoulomb        = 1.4       ; short-range electrostatic cutoff (in nm)
 rvdw            = 1.4       ; short-range van der Waals cutoff (in nm)
 ; Electrostatics

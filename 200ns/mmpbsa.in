@@ -4,13 +4,13 @@ Be careful with the variables you modify, some can have severe consequences on t
 # General namelist variables
 &general
   sys_name             = "4i22-CEV5"                                    # System name
-  startframe           = 19000                                          # First frame to analyze (190 ns เมื่อเก็บเฟรมทุก 10 ps = 20,000 เฟรมรวม)
+  startframe           = 19000                                          # First frame to analyze (190 ns when saving every 10 ps = 20,000 frames in total)
   endframe             = 20000                                          # Last frame to analyze (200 ns)
-  interval             = 1                                              # วิเคราะห์ทุกเฟรมในช่วง 190-200 ns (รวม 1,000 เฟรม ห่างกันเฟรมละ 10 ps เหมือนเดิม)
+  interval             = 1                                              # Analyze every frame in 190-200 ns (1,000 frames in total, 10 ps apart as before)
   forcefields          = "leaprc.protein.ff14SB,leaprc.gaff2"           # Define the force field to build the Amber topology
   ions_parameters      = 1                                              # Define ions parameters to build the Amber topology
   PBRadii              = 3                                              # Define PBRadii to build amber topology from GROMACS files
-  temperature          = 300.0                                          # Temperature (ตรงกับ ref_t = 300 ใน md.mdp)
+  temperature          = 300.0                                          # Temperature (matches ref_t = 300 in md.mdp)
   qh_entropy           = 0                                              # Do quasi-harmonic calculation
   interaction_entropy  = 1                                              # Do Interaction Entropy calculation
   ie_segment           = 25                                             # Trajectory segment to calculate interaction entropy

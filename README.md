@@ -1,37 +1,39 @@
-# สคริปต์รัน Molecular Dynamics (GROMACS + AmberTools)
+# Molecular Dynamics run scripts (GROMACS + AmberTools)
 
-สคริปต์สำหรับรัน MD บนคลัสเตอร์ CMU Erawan (Slurm)
+Scripts for running MD on the CMU Erawan cluster (Slurm).
 
-| โฟลเดอร์ | ระบบ | ความยาว production |
+| Folder | System | Production length |
 |---|---|---|
-| `200ns/` | โปรตีน + ligand | 200 ns |
-| `100ns/` | โปรตีน + ligand | 100 ns |
-| `apo/` | โปรตีนเปล่า (apo) | 200 ns |
+| `200ns/` | protein + ligand | 200 ns |
+| `100ns/` | protein + ligand | 100 ns |
+| `apo/` | protein only (apo) | 200 ns |
 
-## ลำดับการรัน
+## How to run
 
-คัดลอกสคริปต์จากโฟลเดอร์ที่ต้องการไปไว้ในโฟลเดอร์งาน พร้อมไฟล์โครงสร้างตั้งต้น
-(ไม่ได้รวมไว้ใน repo นี้) แล้วแก้ชื่อไฟล์และชื่อ ligand ที่ส่วนตั้งค่าตอนต้นของแต่ละสคริปต์
+Copy the scripts from the folder you need into your working folder together with your starting
+structure files (not included in this repository), then edit the file names and ligand name in the
+settings section at the top of each script.
 
-| ขั้น | คำสั่ง | หน้าที่ |
+| Step | Command | Purpose |
 |---|---|---|
-| 1 | `bash 1_prep_ligand.sh` | เตรียมพารามิเตอร์ ligand (ไม่มีในชุด apo) |
-| 2 | `bash 2_solvate_and_em.sh` | เติมน้ำและไอออน แปลงเป็น GROMACS รัน EM สร้าง index |
+| 1 | `bash 1_prep_ligand.sh` | Prepare ligand parameters (not in the apo set) |
+| 2 | `bash 2_solvate_and_em.sh` | Add water and ions, convert to GROMACS, run EM, create the index |
 | 3 | `sbatch run_md_erawan.slurm` | NVT, NPT, production MD |
-| 4 | `bash 3_analyze_200ns.sh` หรือ `bash 3_analyze_100ns.sh` | จัดการ PBC และวิเคราะห์ผล |
-| 5 | `sbatch 4_run_mmpbsa.slurm` | พลังงานยึดจับด้วย gmx_MMPBSA (ไม่มีในชุด apo) |
-| 6 | `bash 5_prep_movie.sh` | เตรียมไฟล์ทำวิดีโอ |
+| 4 | `bash 3_analyze_200ns.sh` or `bash 3_analyze_100ns.sh` | Fix PBC and analyze |
+| 5 | `sbatch 4_run_mmpbsa.slurm` | Binding free energy with gmx_MMPBSA (not in the apo set) |
+| 6 | `bash 5_prep_movie.sh` | Prepare files for movies |
 
-เครื่องมือเสริม: `check_progress.sh` และ `watch_progress.sh` ดูความคืบหน้า,
-`check_cost.sh` ดูประวัติงานและค่าใช้จ่าย
+Helper tools: `check_progress.sh` and `watch_progress.sh` show progress,
+`check_cost.sh` shows job history and cost.
 
-ชุด `100ns/` มี `auto_run_steps_2_to_5.sh` สำหรับรันขั้นต่อเนื่องในคำสั่งเดียว
-และ `4_run_mmpbsa_srun.sh` สำหรับรัน MMPBSA ผ่าน `srun`
+The `100ns/` set also has `auto_run_steps_2_to_5.sh` to chain the later steps in one command,
+and `4_run_mmpbsa_srun.sh` to run MMPBSA through `srun`.
 
-## สิ่งที่ต้องมี
+## Requirements
 
 - GROMACS (`module load gromacs_gpu`)
-- Conda environment ชื่อ `md_prep` ที่มี AmberTools และ ParmEd
-- gmx_MMPBSA
+- A Conda environment named `md_prep` with AmberTools and ParmEd
+- A Conda environment named `gmxMMPBSA` with gmx_MMPBSA
 
-ค่า partition, จำนวนคอร์ และเวลาในไฟล์ `.slurm` ตั้งตาม CMU Erawan ถ้าใช้คลัสเตอร์อื่นต้องแก้
+The partition, core count and time limits in the `.slurm` files are set for CMU Erawan.
+Change them if you use a different cluster.

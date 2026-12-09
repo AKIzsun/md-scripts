@@ -3,22 +3,22 @@ set -e
 set -o pipefail
 
 # ==============================================================================
-# สคริปต์อัตโนมัติที่ 2 (Apo Protein): Solvation (tleap) -> แปลงเป็น GROMACS (ParmEd) -> รัน EM -> สร้าง index.ndx
-# สำหรับโปรตีนเปล่า (Apo Protein)
-# วิธีรัน (รันจาก Login Node ได้เลย ไม่ต้องเปิด srun หรือโหลดโมดูล/Conda เอง):
+# Automated script 2 (Apo Protein): Solvation (tleap) -> convert to GROMACS (ParmEd) -> run EM -> create index.ndx
+# For the apo protein (no ligand)
+# How to run (directly from the Login Node; no need to open srun or load modules/Conda yourself):
 #   bash 2_solvate_and_em.sh
 # ==============================================================================
 
-# --- ตั้งค่าชื่อไฟล์ตรงนี้ ---
-SYS="4i22"                     # ชื่อระบบ Apo Protein (ตรงกับไฟล์ 4i22.pdb)
-NTOMP=${SLURM_CPUS_PER_TASK:-4}  # จำนวน CPU threads สำหรับรัน EM (ค่าเริ่มต้น 4 cores)
-CONDA_ENV="md_prep"            # ชื่อ Conda environment ที่มี AmberTools & ParmEd
-USE_HMR=0                      # ตั้งเป็น 0 สำหรับ dt=0.002 มาตรฐาน หรือ 1 หากต้องการทำ HMR (3.024 Da) สำหรับ dt=0.004
+# --- Set file names here ---
+SYS="4i22"                     # Apo protein system name (matches 4i22.pdb)
+NTOMP=${SLURM_CPUS_PER_TASK:-4}  # Number of CPU threads for EM (default 4 cores)
+CONDA_ENV="md_prep"            # Conda environment that provides AmberTools & ParmEd
+USE_HMR=0                      # Set 0 for standard dt=0.002, or 1 to apply HMR (3.024 Da) for dt=0.004
 # ---------------------------
 
-# 1. หากยังไม่ได้อยู่บนโหนดคำนวณ (รันจาก Login Node โดยตรง) ให้ขอโหนดคำนวณผ่าน srun อัตโนมัติ
+# 1. If not yet on a compute node (run directly from the Login Node), request one through srun automatically
 if [ -z "${SLURM_JOB_ID:-}" ] && command -v srun &> /dev/null; then
-    echo "🖥️  กำลังขอโหนดคำนวณอัตโนมัติผ่าน srun (-p cpu, 4 CPUs) เพื่อรัน $(basename "$0")..."
+    echo "🖥️  Requesting a compute node through srun (-p cpu, 4 CPUs) to run $(basename "$0")..."
     if [ -t 0 ]; then
         exec srun -p cpu --cpus-per-task=4 --time=01:00:00 --pty bash "$0" "$@"
     else
@@ -26,8 +26,8 @@ if [ -z "${SLURM_JOB_ID:-}" ] && command -v srun &> /dev/null; then
     fi
 fi
 
-# 2. โหลดโมดูล anaconda3 และเปิดใช้งาน Conda environment (md_prep) อัตโนมัติสำหรับ tleap และ ParmEd
-echo "🔄 กำลังเตรียมสภาพแวดล้อม (Module: anaconda3 | Conda Env: ${CONDA_ENV})..."
+# 2. Load the anaconda3 module and activate the Conda environment (md_prep) for tleap and ParmEd
+echo "🔄 Setting up the environment (Module: anaconda3 | Conda Env: ${CONDA_ENV})..."
 if command -v module &> /dev/null; then
     module purge
     module load anaconda3
@@ -39,14 +39,14 @@ else
     source activate "${CONDA_ENV}" 2>/dev/null || true
 fi
 
-# 3. ตรวจสอบไฟล์โปรตีนตั้งต้น (${SYS}.pdb)
+# 3. Check the input protein file (${SYS}.pdb)
 if [ ! -s "${SYS}.pdb" ]; then
-    echo "❌ ไม่พบไฟล์โปรตีน ${SYS}.pdb ในโฟลเดอร์นี้"
+    echo "❌ Protein file ${SYS}.pdb not found in this folder"
     exit 1
 fi
 
 echo "========================================================"
-echo " [1/4] รัน tleap เพื่อเติมน้ำ (TIP3PBOX) และปรับสมดุลไอออน NA/CL อัตโนมัติ (Apo Protein)"
+echo " [1/4] Running tleap to add water (TIP3PBOX) and balance NA/CL ions automatically (Apo Protein)"
 echo "========================================================"
 rm -f "${SYS}_solv.prmtop" "${SYS}_solv.inpcrd" "${SYS}_solv.pdb" leap.log
 
@@ -67,25 +67,25 @@ EOF
 tleap -f tleap_solv.in
 
 if [ ! -s "${SYS}_solv.prmtop" ] || [ ! -s "${SYS}_solv.inpcrd" ]; then
-    echo "❌ tleap ไม่สามารถบันทึกไฟล์ ${SYS}_solv.prmtop ได้ กรุณาตรวจสอบข้อความ Error ด้านบน"
+    echo "❌ tleap could not save ${SYS}_solv.prmtop. Please check the error messages above"
     exit 1
 fi
 
 echo "========================================================"
-echo " [2/4] แปลงไฟล์ Amber (.prmtop/.inpcrd) เป็น GROMACS (.top/.gro) ด้วย ParmEd"
+echo " [2/4] Converting Amber files (.prmtop/.inpcrd) to GROMACS (.top/.gro) with ParmEd"
 echo "========================================================"
 python3 -c "
 import parmed as pmd
 from parmed.tools import HMassRepartition
 amber = pmd.load_file('${SYS}_solv.prmtop', xyz='${SYS}_solv.inpcrd')
 if ${USE_HMR} == 1:
-    print('⚡ กำลังทำ Hydrogen Mass Repartitioning (HMR = 3.024 Da) สำหรับ dt = 0.004 ps...')
+    print('⚡ Applying Hydrogen Mass Repartitioning (HMR = 3.024 Da) for dt = 0.004 ps...')
     HMassRepartition(amber, 3.024).execute()
 amber.save('${SYS}_solv_GMX.top', overwrite=True)
 amber.save('${SYS}_solv_GMX.gro', overwrite=True)
 "
 
-# ปิด Conda environment และสลับมาโหลดโมดูล GROMACS สำหรับรัน EM และ make_ndx
+# Deactivate the Conda environment and load the GROMACS module for EM and make_ndx
 conda deactivate 2>/dev/null || true
 if command -v module &> /dev/null; then
     module purge
@@ -98,18 +98,18 @@ if ! command -v gmx &> /dev/null && command -v gmx_mpi &> /dev/null; then
 fi
 
 echo "========================================================"
-echo " [3/4] รัน Energy Minimization (EM) ด้วย ${NTOMP} CPU threads"
+echo " [3/4] Running Energy Minimization (EM) with ${NTOMP} CPU threads"
 echo "========================================================"
 ${GMX_CMD} grompp -f em_real.mdp -c ${SYS}_solv_GMX.gro -p ${SYS}_solv_GMX.top -o em.tpr -maxwarn 2
 ${GMX_CMD} mdrun -ntomp ${NTOMP} -v -deffnm em
 
 echo "========================================================"
-echo " [4/4] สร้างไฟล์ index.ndx อัตโนมัติจาก em.gro (Apo Protein)"
+echo " [4/4] Creating index.ndx automatically from em.gro (Apo Protein)"
 echo "========================================================"
 printf "q\n" | ${GMX_CMD} make_ndx -f em.gro -o index.ndx
 
 echo "========================================================"
-echo " 🎉 เสร็จสิ้นขั้นตอนเตรียมระบบ Apo Protein, Energy Minimization และคืนโหนดคำนวณอัตโนมัติ!"
-echo " ไฟล์ nvt.mdp, npt.mdp, md.mdp ตั้งค่า tc-grps = Protein Non-Protein ไว้เรียบร้อยแล้ว"
-echo " ขั้นตอนต่อไป: ส่งงานรัน 200 ns เข้าคิว Erawan ได้เลยด้วยคำสั่ง: sbatch run_md_erawan.slurm"
+echo " 🎉 Apo protein system preparation and Energy Minimization finished, compute node released!"
+echo " nvt.mdp, npt.mdp, md.mdp already have tc-grps = Protein Non-Protein set"
+echo " Next step: submit the 200 ns run to the Erawan queue with: sbatch run_md_erawan.slurm"
 echo "========================================================"

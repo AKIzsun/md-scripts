@@ -2,47 +2,47 @@
 set -e
 
 # ==============================================================================
-# สคริปต์อัตโนมัติรวดเดียวจบ (All-in-One Pipeline: ขั้นตอนที่ 2 -> 3 -> 4 -> 5) [ชุดรัน 100 ns]
+# All-in-One Pipeline: steps 2 -> 3 -> 4 -> 5 [100 ns set]
 #
-# สิ่งที่สคริปต์นี้ทำให้เองทั้งหมดโดยไม่ต้องเฝ้าหน้าจอ:
-#   - ขั้นตอนที่ 2: รัน tleap เติมน้ำ/ไอออน -> แปลงเป็น GROMACS ด้วย ParmEd -> สร้าง index.ndx อัตโนมัติ
-#                  ค้นหาหมายเลขกลุ่ม Ligand (เช่น 13 หรือ 15) และแก้ชื่อกลุ่ม tc-grps ใน .mdp ทั้ง 3 ไฟล์ให้อัตโนมัติ
-#   - ขั้นตอนที่ 3: ส่งงานเข้าคิว GPU (รัน EM -> NVT -> NPT -> Production MD 100 ns)
-#   - ขั้นตอนที่ 4: ทันทีที่ MD 100 ns เสร็จสมบูรณ์ ระบบ Slurm จะรัน 3_analyze_100ns.sh และ 5_prep_movie.sh ต่อทันที
-#   - ขั้นตอนที่ 5: รันคำนวณพลังงานยึดจับ gmx_MMPBSA (พร้อมซ่อมบั๊ก np.float และ --rewrite-output อัตโนมัติ) จนจบ
+# What this script does for you without supervision:
+#   - Step 2: run tleap to add water/ions -> convert to GROMACS with ParmEd -> create index.ndx automatically
+#                  find the ligand group number (e.g. 13 or 15) and fix tc-grps in all 3 .mdp files
+#   - Step 3: submit to the GPU queue (EM -> NVT -> NPT -> 100 ns Production MD)
+#   - Step 4: as soon as the 100 ns MD completes, Slurm runs 3_analyze_100ns.sh and 5_prep_movie.sh
+#   - Step 5: run the gmx_MMPBSA binding energy calculation (with np.float fix and --rewrite-output) to the end
 #
-# วิธีใช้งาน:
-#   1. แก้ไขตัวแปร SYS และ LIG_NAME ด้านล่าง (หรือส่งผ่านคำสั่ง เช่น: bash auto_run_steps_2_to_5.sh 7TLL_C1 C1)
-#   2. รันคำสั่งบน Login Node:
+# Usage:
+#   1. Edit the SYS and LIG_NAME variables below (or pass them in, e.g.: bash auto_run_steps_2_to_5.sh 7TLL_C1 C1)
+#   2. Run on the Login Node:
 #      bash auto_run_steps_2_to_5.sh
 # ==============================================================================
 
-# --- [ตั้งค่าพารามิเตอร์หลักเพียงจุดเดียวตรงนี้] ---
-SYS="${1:-7TLL_C1}"                  # ชื่อระบบ (ตรงกับไฟล์ ${SYS}.pdb ที่รวมโปรตีน+ลิแกนด์และลบข้อความหลัง TER แล้ว)
-LIG_NAME="${2:-C1}"                  # ชื่อลิแกนด์ที่ได้จากขั้นตอนที่ 1 (เช่น C1, ref -> ตรงกับไฟล์ .prep, .frcmod, .mol2)
+# --- [Main parameters, set only here] ---
+SYS="${1:-7TLL_C1}"                  # System name (matches ${SYS}.pdb: protein+ligand, with text after TER removed)
+LIG_NAME="${2:-C1}"                  # Ligand name from step 1 (e.g. C1, ref -> matches the .prep, .frcmod, .mol2 files)
 
-# ตั้งค่าพาร์ติชันสำหรับรัน MD 100 ns (ขั้นตอนที่ 2 EM + ขั้นตอนที่ 3 MD)
-MD_PARTITION="gpu-h100"              # เลือก "gpu-h100" (แนะนำ เร็วสุด) หรือ "gpu"
-MD_CPUS=16                           # จำนวน CPU สำหรับ MD (gpu-h100 ขอได้สูงสุด 64, ส่วน gpu ขอได้สูงสุด 4)
-MD_TIME="120:00:00"                  # เวลาสูงสุด (gpu-h100 สูงสุด 120:00:00, ส่วน gpu สูงสุด 168:00:00)
+# Partition settings for the 100 ns MD (step 2 EM + step 3 MD)
+MD_PARTITION="gpu-h100"              # Choose "gpu-h100" (recommended, fastest) or "gpu"
+MD_CPUS=16                           # CPUs for MD (up to 64 on gpu-h100, up to 4 on gpu)
+MD_TIME="120:00:00"                  # Maximum time (gpu-h100 up to 120:00:00, gpu up to 168:00:00)
 
-# ตั้งค่าพาร์ติชันสำหรับรันวิเคราะห์ผล + ทำวิดีโอ + gmx_MMPBSA (ขั้นตอนที่ 4 และ 5)
-CPU_PARTITION="cpu"                  # พาร์ติชัน cpu ของ CMU Erawan
-MMPBSA_CPUS=16                       # จำนวน CPU cores สำหรับรัน gmx_MMPBSA แบบขนาน (สูงสุด 32 บนพาร์ติชัน cpu)
-CPU_TIME="48:00:00"                  # เวลาสูงสุดสำหรับขั้นตอนที่ 4 + 5
+# Partition settings for analysis + movie + gmx_MMPBSA (steps 4 and 5)
+CPU_PARTITION="cpu"                  # CMU Erawan cpu partition
+MMPBSA_CPUS=16                       # CPU cores for parallel gmx_MMPBSA (up to 32 on the cpu partition)
+CPU_TIME="48:00:00"                  # Maximum time for steps 4 + 5
 
-# ชื่อ Conda Environment
-PREP_CONDA_ENV="md_prep"             # Conda env สำหรับ tleap และ ParmEd
-MMPBSA_CONDA_ENV="gmxMMPBSA"         # Conda env สำหรับ gmx_MMPBSA
+# Conda environment names
+PREP_CONDA_ENV="md_prep"             # Conda env for tleap and ParmEd
+MMPBSA_CONDA_ENV="gmxMMPBSA"         # Conda env for gmx_MMPBSA
 
-# ช่วงเฟรมสำหรับคำนวณ MM-PBSA (สำหรับ 100 ns = 50,000 เฟรม: เฟรม 45000-50000 คือช่วง 90-100 ns)
+# Frame range for MM-PBSA (100 ns = 50,000 frames: frames 45000-50000 cover 90-100 ns)
 MMPBSA_START_FRAME=45000
 MMPBSA_END_FRAME=50000
 MMPBSA_INTERVAL=5
 # ------------------------------------------------------------------------------
 
 if [ "${MD_PARTITION}" == "gpu" ] && [ "${MD_CPUS}" -gt 4 ]; then
-    echo "ℹ️  พาร์ติชัน gpu จำกัดไม่เกิน 4 CPU cores/งาน -> ปรับ MD_CPUS=4 อัตโนมัติ"
+    echo "ℹ️  The gpu partition allows at most 4 CPU cores per job -> setting MD_CPUS=4 automatically"
     MD_CPUS=4
 fi
 
@@ -52,22 +52,22 @@ OUT_DAT="FINAL_RESULTS_MMPBSA_${SYS}_90_100.dat"
 OUT_CSV="FINAL_RESULTS_MMPBSA_${SYS}_90_100.csv"
 
 echo "================================================================================"
-echo " 🚀 เริ่มต้นระบบอัตโนมัติ (Steps 2 -> 3 -> 4 -> 5) [100 ns] สำหรับระบบ: ${SYS} (Ligand: ${LIG_NAME})"
+echo " 🚀 Starting the automated pipeline (Steps 2 -> 3 -> 4 -> 5) [100 ns] for system: ${SYS} (Ligand: ${LIG_NAME})"
 echo "================================================================================"
 
 for REQ_FILE in "${SYS}.pdb" "${LIG_NAME}.prep" "${LIG_NAME}.frcmod" "${LIG_MOL2}" "em_real.mdp" "nvt.mdp" "npt.mdp" "md.mdp" "mmpbsa.in"; do
     if [ ! -f "${REQ_FILE}" ]; then
-        echo "❌ ไม่พบไฟล์จำเป็น: ${REQ_FILE} ในโฟลเดอร์ปัจจุบัน ($(pwd))"
-        echo "   กรุณาตรวจสอบว่าได้รันขั้นตอนที่ 1 (1_prep_ligand.sh) และเตรียมไฟล์ ${SYS}.pdb เรียบร้อยแล้ว"
+        echo "❌ Required file not found: ${REQ_FILE} in the current folder ($(pwd))"
+        echo "   Please check that step 1 (1_prep_ligand.sh) has been run and ${SYS}.pdb is ready"
         exit 1
     fi
 done
-echo " ✅ ตรวจสอบไฟล์ตั้งต้นครบถ้วน (${SYS}.pdb, ${LIG_NAME}.prep, ${LIG_NAME}.frcmod, ${LIG_MOL2})"
+echo " ✅ All input files found (${SYS}.pdb, ${LIG_NAME}.prep, ${LIG_NAME}.frcmod, ${LIG_MOL2})"
 
 if [ ! -f "${SYS}_solv_GMX.gro" ] || [ ! -f "${SYS}_solv_GMX.top" ]; then
     echo ""
     echo "--------------------------------------------------------------------------------"
-    echo " 📦 [ขั้นตอนที่ 2.1 - 2.2] กำลังรัน tleap (เติมน้ำ/ไอออน) และแปลงไฟล์เป็น GROMACS (ParmEd)..."
+    echo " 📦 [Step 2.1 - 2.2] Running tleap (add water/ions) and converting to GROMACS (ParmEd)..."
     echo "--------------------------------------------------------------------------------"
     if command -v module &> /dev/null; then
         module purge
@@ -102,14 +102,14 @@ amber.save('${SYS}_solv_GMX.top', overwrite=True)
 amber.save('${SYS}_solv_GMX.gro', overwrite=True)
 "
     conda deactivate
-    echo " ✅ สร้างไฟล์ ${SYS}_solv_GMX.top และ ${SYS}_solv_GMX.gro เสร็จสมบูรณ์!"
+    echo " ✅ Created ${SYS}_solv_GMX.top and ${SYS}_solv_GMX.gro!"
 else
-    echo " ✅ พบไฟล์ ${SYS}_solv_GMX.top และ ${SYS}_solv_GMX.gro แล้ว (ข้ามขั้นตอน tleap/ParmEd)"
+    echo " ✅ Found ${SYS}_solv_GMX.top and ${SYS}_solv_GMX.gro (skipping tleap/ParmEd)"
 fi
 
 echo ""
 echo "--------------------------------------------------------------------------------"
-echo " 🔍 [ขั้นตอนที่ 2.4 & 3.1] สร้าง index.ndx อัตโนมัติ และตั้งค่ากลุ่มอะตอมในไฟล์ .mdp..."
+echo " 🔍 [Step 2.4 & 3.1] Creating index.ndx and setting atom groups in the .mdp files..."
 echo "--------------------------------------------------------------------------------"
 if command -v module &> /dev/null; then
     module purge
@@ -135,7 +135,7 @@ if [ -z "${LIG_RESNAME}" ]; then
     LIG_RESNAME=$(awk '/^@<TRIPOS>ATOM/{flag=1; next} /^@<TRIPOS>/{flag=0} flag && NF>=8 {print $8; exit}' "${LIG_MOL2}")
 fi
 
-echo "    • ชื่อ Residue ของลิแกนด์ที่ตรวจพบ : ${LIG_RESNAME}"
+echo "    • Detected ligand residue name : ${LIG_RESNAME}"
 
 echo "q" | ${GMX_CMD} make_ndx -f "${SYS}_solv_GMX.gro" -o .tmp_default_index.ndx > .tmp_make_ndx.log 2>&1
 
@@ -153,22 +153,22 @@ LIG_GROUP=$(awk -v lig="${LIG_RESNAME}" '
 
 if [ -z "${LIG_GROUP}" ]; then
     LIG_GROUP=13
-    echo "    ⚠️ ไม่พบชื่อกลุ่ม ${LIG_RESNAME} โดยตรง ใช้กลุ่มมาตรฐานหมายเลข ${LIG_GROUP}"
+    echo "    ⚠️ Group ${LIG_RESNAME} not found directly, using default group number ${LIG_GROUP}"
 else
-    echo "    • หมายเลขกลุ่มของ Ligand ใน index.ndx : กลุ่มที่ ${LIG_GROUP}"
+    echo "    • Ligand group number in index.ndx : group ${LIG_GROUP}"
 fi
 
 printf "1 | %s\nq\n" "${LIG_GROUP}" | ${GMX_CMD} make_ndx -f "${SYS}_solv_GMX.gro" -o index.ndx > .tmp_make_ndx_merge.log 2>&1
 rm -f .tmp_default_index.ndx .tmp_make_ndx.log .tmp_make_ndx_merge.log
 
 COMBINED_GROUP=$(grep "^\[.*\]" index.ndx | tail -n 1 | sed 's/\[//g; s/\]//g; s/^[[:space:]]*//; s/[[:space:]]*$//')
-echo "    • สร้างกลุ่มรวมใน index.ndx สำเร็จ   : ${COMBINED_GROUP}"
+echo "    • Combined group created in index.ndx : ${COMBINED_GROUP}"
 
 for MDP_FILE in nvt.mdp npt.mdp md.mdp; do
     sed -i.bak -E "s|^([[:space:]]*tc-grps[[:space:]]*=[[:space:]]*).*|\1${COMBINED_GROUP} Water_and_ions|" "${MDP_FILE}"
     rm -f "${MDP_FILE}.bak"
 done
-echo "    • อัปเดต tc-grps = ${COMBINED_GROUP} Water_and_ions ใน nvt.mdp, npt.mdp, md.mdp เรียบร้อยแล้ว"
+echo "    • Updated tc-grps = ${COMBINED_GROUP} Water_and_ions in nvt.mdp, npt.mdp, md.mdp"
 
 if [ -f "3_analyze_100ns.sh" ]; then
     sed -i.bak -E "s|^SYS=.*|SYS=\"${SYS}\"|" 3_analyze_100ns.sh
@@ -220,7 +220,7 @@ TOP="\${SYS}_solv_GMX.top"
 GRO="\${SYS}_solv_GMX.gro"
 
 if [ ! -f "em.gro" ] || ! grep -q "Finished mdrun" "em.log" 2>/dev/null; then
-    echo "=== [Step 2.3] กำลังรัน Energy Minimization (EM) ==="
+    echo "=== [Step 2.3] Running Energy Minimization (EM) ==="
     gmx grompp -f em_real.mdp -c "\${GRO}" -p "\${TOP}" -o em.tpr -maxwarn 2
     gmx mdrun -ntomp \$SLURM_CPUS_PER_TASK -nb gpu -pin auto -v -deffnm em
 fi
@@ -228,19 +228,19 @@ fi
 printf "1 | ${LIG_GROUP}\nq\n" | gmx make_ndx -f em.gro -o index.ndx > /dev/null 2>&1 || true
 
 if [ ! -f "nvt.gro" ] || ! grep -q "Finished mdrun" "nvt.log" 2>/dev/null; then
-    echo "=== [Step 3.1] กำลังรัน NVT Equilibration ==="
+    echo "=== [Step 3.1] Running NVT Equilibration ==="
     gmx grompp -f nvt.mdp -c em.gro -r em.gro -p "\${TOP}" -n index.ndx -o nvt.tpr -maxwarn 2
     gmx mdrun -ntomp \$SLURM_CPUS_PER_TASK -nb gpu -pme gpu -bonded gpu -pin auto -v -deffnm nvt
 fi
 
 if [ ! -f "npt.gro" ] || ! grep -q "Finished mdrun" "npt.log" 2>/dev/null; then
-    echo "=== [Step 3.2] กำลังรัน NPT Equilibration ==="
+    echo "=== [Step 3.2] Running NPT Equilibration ==="
     gmx grompp -f npt.mdp -c nvt.gro -r nvt.gro -t nvt.cpt -p "\${TOP}" -n index.ndx -o npt.tpr -maxwarn 2
     gmx mdrun -ntomp \$SLURM_CPUS_PER_TASK -nb gpu -pme gpu -bonded gpu -pin auto -v -deffnm npt
 fi
 
 if ! grep -q "Finished mdrun" "\${SYS}_100.log" 2>/dev/null; then
-    echo "=== [Step 3.3] กำลังรัน Production MD (100 ns - Full GPU Offload) ==="
+    echo "=== [Step 3.3] Running Production MD (100 ns - Full GPU Offload) ==="
     if [ ! -f "\${SYS}_100.tpr" ] || [ ! -f "\${SYS}_100.cpt" ]; then
         gmx grompp -f md.mdp -c npt.gro -t npt.cpt -p "\${TOP}" -n index.ndx -o "\${SYS}_100.tpr" -maxwarn 2
     fi
@@ -253,7 +253,7 @@ if ! grep -q "Finished mdrun" "\${SYS}_100.log" 2>/dev/null; then
     fi
 fi
 
-echo "=== เสร็จสมบูรณ์: ขั้นตอนที่ 2 (EM) และ ขั้นตอนที่ 3 (Production MD 100 ns)! ==="
+echo "=== Complete: step 2 (EM) and step 3 (Production MD 100 ns)! ==="
 EOF
 
 cat << EOF > auto_step4_5_post.slurm
@@ -279,7 +279,7 @@ OUT_DAT="${OUT_DAT}"
 OUT_CSV="${OUT_CSV}"
 
 echo "================================================================================"
-echo " 📊 [ขั้นตอนที่ 4.1] เริ่มการจัดการ PBC และวิเคราะห์ผลโครงสร้าง 100 ns (3_analyze_100ns.sh)"
+echo " 📊 [Step 4.1] Starting PBC correction and 100 ns structural analysis (3_analyze_100ns.sh)"
 echo "================================================================================"
 module purge
 module load gromacs_gpu
@@ -287,20 +287,20 @@ module load gromacs_gpu
 if [ ! -f "analyze_100ns.log" ] || ! grep -q "STATUS=COMPLETED" "analyze_100ns.log" 2>/dev/null; then
     bash 3_analyze_100ns.sh
 else
-    echo " ✅ 3_analyze_100ns.sh เสร็จสมบูรณ์อยู่แล้ว (ข้ามขั้นตอนนี้)"
+    echo " ✅ 3_analyze_100ns.sh already complete (skipping)"
 fi
 
 echo "================================================================================"
-echo " 🎬 [ขั้นตอนที่ 4.2] เริ่มเตรียมไฟล์สำหรับเรนเดอร์วิดีโอ 3 มิติ (5_prep_movie.sh)"
+echo " 🎬 [Step 4.2] Preparing files for 3D movie rendering (5_prep_movie.sh)"
 echo "================================================================================"
 if [ ! -f "prep_movie.log" ] || ! grep -q "STATUS=COMPLETED" "prep_movie.log" 2>/dev/null; then
     bash 5_prep_movie.sh
 else
-    echo " ✅ 5_prep_movie.sh เสร็จสมบูรณ์อยู่แล้ว (ข้ามขั้นตอนนี้)"
+    echo " ✅ 5_prep_movie.sh already complete (skipping)"
 fi
 
 echo "================================================================================"
-echo " 🧬 [ขั้นตอนที่ 5] เริ่มการคำนวณพลังงานยึดจับด้วย gmx_MMPBSA (${MMPBSA_CPUS} CPUs)"
+echo " 🧬 [Step 5] Starting the gmx_MMPBSA binding energy calculation (${MMPBSA_CPUS} CPUs)"
 echo "================================================================================"
 module load anaconda3
 
@@ -339,7 +339,7 @@ if ! "\${CONDA_PREFIX}/bin/mpirun" -np \${SLURM_NTASKS} "\${CONDA_PREFIX}/bin/gm
     -o "\${OUT_DAT}" \\
     -eo "\${OUT_CSV}" \\
     -nogui; then
-    echo "⚠️ พบข้อผิดพลาดในขั้นตอนสรุปไฟล์หลังรัน MPI กำลังรัน --rewrite-output อัตโนมัติ..."
+    echo "⚠️ Error while summarizing files after the MPI run, running --rewrite-output automatically..."
 fi
 
 if [ ! -s "\${OUT_DAT}" ] || [ ! -s "\${OUT_CSV}" ]; then
@@ -350,26 +350,26 @@ if [ ! -s "\${OUT_DAT}" ] || [ ! -s "\${OUT_CSV}" ]; then
 fi
 
 echo "================================================================================"
-echo " 🎉 เสร็จสมบูรณ์ครบทุกขั้นตอน (Steps 2 -> 3 -> 4 -> 5)!"
+echo " 🎉 All steps complete (Steps 2 -> 3 -> 4 -> 5)!"
 ls -lh "\${OUT_DAT}" "\${OUT_CSV}"
 echo "================================================================================"
 EOF
 
 echo ""
 echo "--------------------------------------------------------------------------------"
-echo " 🚀 กำลังส่งงานเข้าคิว Slurm แบบต่อเนื่องอัตโนมัติ (Slurm Dependency Chain)..."
+echo " 🚀 Submitting chained jobs to the Slurm queue (Slurm Dependency Chain)..."
 echo "--------------------------------------------------------------------------------"
 
 if [ -f "${PREFIX}.log" ] && grep -q "Finished mdrun" "${PREFIX}.log" 2>/dev/null; then
-    echo " ✅ ตรวจพบว่า Production MD 100 ns (${PREFIX}.log) รันเสร็จสมบูรณ์แล้ว!"
-    echo " -> ส่งเฉพาะงานขั้นตอนที่ 4 (วิเคราะห์ผล + ทำวิดีโอ) และขั้นตอนที่ 5 (gmx_MMPBSA) เข้าคิวพาร์ติชัน ${CPU_PARTITION} ทันที..."
+    echo " ✅ The 100 ns Production MD (${PREFIX}.log) is already complete!"
+    echo " -> Submitting only step 4 (analysis + movie) and step 5 (gmx_MMPBSA) to the ${CPU_PARTITION} partition..."
     POST_JOB_ID=$(sbatch --parsable auto_step4_5_post.slurm)
     echo ""
     echo "================================================================================"
-    echo " 🎯 ส่งงานเข้าคิวสำเร็จเรียบร้อย!"
-    echo "   • ขั้นตอนที่ 4 & 5 (Analyze + Movie + MMPBSA) : Job ID ${POST_JOB_ID} (พาร์ติชัน ${CPU_PARTITION})"
+    echo " 🎯 Job submitted successfully!"
+    echo "   • Steps 4 & 5 (Analyze + Movie + MMPBSA) : Job ID ${POST_JOB_ID} (partition ${CPU_PARTITION})"
     echo ""
-    echo " 📊 วิธีเช็กสถานะและความคืบหน้าแบบเรียลไทม์:"
+    echo " 📊 How to check status and progress in real time:"
     echo "   bash watch_progress.sh"
     echo "================================================================================"
 else
@@ -377,13 +377,13 @@ else
     POST_JOB_ID=$(sbatch --parsable --dependency=afterok:${MD_JOB_ID} auto_step4_5_post.slurm)
     echo ""
     echo "================================================================================"
-    echo " 🎯 ส่งงานต่อเนื่องอัตโนมัติ (Steps 2 -> 3 -> 4 -> 5) เข้าคิว Slurm สำเร็จ!"
-    echo "   1) งานที่ 1 [Step 2 EM + Step 3 MD 100 ns]       : Job ID ${MD_JOB_ID} (พาร์ติชัน ${MD_PARTITION})"
-    echo "   2) งานที่ 2 [Step 4 Analyze/Movie + Step 5 MMPBSA]: Job ID ${POST_JOB_ID} (พาร์ติชัน ${CPU_PARTITION})"
-    echo "      -> ผูกเงื่อนไข --dependency=afterok:${MD_JOB_ID} ไว้แล้ว"
-    echo "      -> ทันทีที่งานที่ 1 (${MD_JOB_ID}) รันเสร็จสมบูรณ์ งานที่ 2 (${POST_JOB_ID}) จะเริ่มรันต่อเองอัตโนมัติทันทีแม้คุณจะปิดคอมพิวเตอร์ไปแล้ว!"
+    echo " 🎯 Chained jobs (Steps 2 -> 3 -> 4 -> 5) submitted to the Slurm queue!"
+    echo "   1) Job 1 [Step 2 EM + Step 3 MD 100 ns]           : Job ID ${MD_JOB_ID} (partition ${MD_PARTITION})"
+    echo "   2) Job 2 [Step 4 Analyze/Movie + Step 5 MMPBSA]   : Job ID ${POST_JOB_ID} (partition ${CPU_PARTITION})"
+    echo "      -> Linked with --dependency=afterok:${MD_JOB_ID}"
+    echo "      -> As soon as job 1 (${MD_JOB_ID}) completes, job 2 (${POST_JOB_ID}) starts automatically, even if your computer is off!"
     echo ""
-    echo " 📊 วิธีเช็กสถานะและความคืบหน้าแบบเรียลไทม์ทุกขั้นตอน:"
+    echo " 📊 How to check status and progress of every step in real time:"
     echo "   bash watch_progress.sh"
     echo "================================================================================"
 fi

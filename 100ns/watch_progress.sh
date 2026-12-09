@@ -1,14 +1,14 @@
 #!/bin/bash
 # ==============================================================================
-# สคริปต์มอนิเตอร์ความคืบหน้าแบบเรียลไทม์ครบทุกสคริปต์ [ชุดรัน 100 ns]:
-# 1. สถานะคิว Slurm + จำนวนคิวก่อนหน้าและเวลารอคิว (เมื่อติดสถานะ PD)
-# 2. สถานะการเตรียมโครงสร้าง (1_prep_ligand.sh & 2_solvate_and_em.sh)
-# 3. ความคืบหน้า GROMACS MD (EM, NVT, NPT, Production 100 ns) + ความเร็ว ns/day + %GPU + CPU cores & %CPU
-# 4. ความคืบหน้า 3_analyze_100ns.sh และ 5_prep_movie.sh
-# 5. ความคืบหน้า gmx_MMPBSA อย่างละเอียด (บอกขั้นตอนย่อย [1/6]-[6/6], % เฉพาะส่วน, % รวม, เวลาที่ใช้ไป และ ETA)
-# วิธีรัน: bash watch_progress.sh        (อัปเดตทุก 1 วินาที)
-# หรือ:   bash watch_progress.sh 2      (กำหนดความถี่วินาทีเอง เช่น ทุก 2 วินาที)
-# วิธีออก: กดปุ่ม Ctrl + C
+# Real-time progress monitor for every script [100 ns set]:
+# 1. Slurm queue status + jobs ahead and queue wait time (while in PD state)
+# 2. Structure preparation status (1_prep_ligand.sh & 2_solvate_and_em.sh)
+# 3. GROMACS MD progress (EM, NVT, NPT, Production 100 ns) + ns/day + %GPU + CPU cores & %CPU
+# 4. 3_analyze_100ns.sh and 5_prep_movie.sh progress
+# 5. Detailed gmx_MMPBSA progress (sub-steps [1/6]-[6/6], per-part %, overall %, elapsed time and ETA)
+# How to run: bash watch_progress.sh        (updates every 1 second)
+# or:         bash watch_progress.sh 2      (set the interval in seconds, e.g. every 2 seconds)
+# To quit: press Ctrl + C
 # ==============================================================================
 
 INTERVAL=${1:-1}
@@ -109,7 +109,7 @@ get_md_hw_usage() {
     local CPU_CORES=""
     local CPU_PCT=""
 
-    # 1. ดึงจำนวนคอร์จากไฟล์ Log ของ GROMACS หรือจากสคริปต์ .slurm
+    # 1. Get the core count from the GROMACS log or the .slurm script
     if [ -n "$LOG_FILE" ] && [ -f "$LOG_FILE" ]; then
         CPU_CORES=$(grep -E "Using [0-9]+ OpenMP threads" "$LOG_FILE" 2>/dev/null | tail -n 1 | awk '{print $2}')
     fi
@@ -117,13 +117,13 @@ get_md_hw_usage() {
         CPU_CORES=$(grep -E "^#SBATCH --cpus-per-task=" run_md_erawan.slurm 2>/dev/null | head -n 1 | sed -E 's/.*--cpus-per-task=([0-9]+).*/\1/')
     fi
 
-    # กรณีงานรันเสร็จสมบูรณ์แล้ว
+    # Case: the job has already completed
     if [ -n "$LOG_FILE" ] && [ -f "$LOG_FILE" ] && grep -q "Finished mdrun" "$LOG_FILE" 2>/dev/null; then
-        echo "(GPU: 0% [เสร็จแล้ว] | CPU: ${CPU_CORES:-N/A} Cores ใช้งาน 0%)"
+        echo "(GPU: 0% [done] | CPU: ${CPU_CORES:-N/A} Cores, usage 0%)"
         return
     fi
 
-    # 2. หากมีไฟล์ .hw_stats.tmp ที่อัปเดตสดไม่เกิน 15 วินาที
+    # 2. Use .hw_stats.tmp if it was updated within the last 15 seconds
     if [ -f ".hw_stats.tmp" ]; then
         local STAT_TS
         STAT_TS=$(stat -c %Y ".hw_stats.tmp" 2>/dev/null || stat -f %m ".hw_stats.tmp" 2>/dev/null || echo 0)
@@ -135,7 +135,7 @@ get_md_hw_usage() {
         fi
     fi
 
-    # 3. ตรวจสอบ Job ID, จำนวนคอร์ และชื่อโหนด (เช่น compute4) จาก squeue
+    # 3. Get the Job ID, core count and node name (e.g. compute4) from squeue
     local JID=""
     local SQUEUE_CORES=""
     local NODE_LIST=""
@@ -159,7 +159,7 @@ get_md_hw_usage() {
         fi
     fi
 
-    # 4. ดึง %GPU และ %CPU สดจากโหนดที่รันงานอยู่ (เช่น compute4)
+    # 4. Read live %GPU and %CPU from the node running the job (e.g. compute4)
     if [ -z "$GPU_PCT" ] || [ -z "$CPU_PCT" ]; then
         local CUR_HOST
         CUR_HOST=$(hostname -s 2>/dev/null || hostname)
@@ -182,7 +182,7 @@ get_md_hw_usage() {
         fi
     fi
 
-    echo "(GPU: ${GPU_PCT:-N/A}% | CPU: ${CPU_CORES:-N/A} Cores ใช้งาน ${CPU_PCT:-N/A}%)"
+    echo "(GPU: ${GPU_PCT:-N/A}% | CPU: ${CPU_CORES:-N/A} Cores, usage ${CPU_PCT:-N/A}%)"
 }
 
 check_gmx_live() {
@@ -195,7 +195,7 @@ check_gmx_live() {
         if grep -q "Finished mdrun" "$LOG" 2>/dev/null; then
             printf " ✅ %-24s : " "$STAGE_NAME"
             draw_bar 100
-            echo " (เสร็จสมบูรณ์)"
+            echo " (complete)"
         else
             LAST_LINE=$(grep -A 1 "Step           Time" "$LOG" 2>/dev/null | tail -n 1)
             CUR_STEP=$(echo "$LAST_LINE" | awk '{print $1}')
@@ -212,11 +212,11 @@ check_gmx_live() {
                     echo " (Step: ${CUR_STEP}/${TARGET_STEPS})"
                 fi
             else
-                echo " ⏳ ${STAGE_NAME} : กำลังเริ่มต้นเตรียมระบบ..."
+                echo " ⏳ ${STAGE_NAME} : starting system preparation..."
             fi
         fi
     else
-        echo " ⚪ ${STAGE_NAME} : รอคิวรัน..."
+        echo " ⚪ ${STAGE_NAME} : waiting in queue..."
     fi
 }
 
@@ -231,15 +231,15 @@ check_mmpbsa_detailed() {
     if [ -n "$RES_DAT" ] && [ -s "$RES_DAT" ]; then
         printf " ✅ %-24s : " "gmx_MMPBSA [6/6]"
         draw_bar 100
-        echo " (เสร็จสมบูรณ์)"
-        echo "    📌 ขั้นตอนปัจจุบัน       : [6/6] คำนวณและบันทึกไฟล์ผลลัพธ์เสร็จสมบูรณ์ (${RES_DAT})"
+        echo " (complete)"
+        echo "    📌 Current step           : [6/6] Calculation done and result file saved (${RES_DAT})"
         local DELTA_LINE=$(grep "DELTA TOTAL" "$RES_DAT" 2>/dev/null | tail -n 1)
-        [ -n "$DELTA_LINE" ] && echo "    🏆 พลังงานยึดจับสุทธิ     : ${DELTA_LINE}"
+        [ -n "$DELTA_LINE" ] && echo "    🏆 Net binding energy     : ${DELTA_LINE}"
         return
     fi
 
     if [ ! -f "gmx_MMPBSA.log" ] && [ -z "$M_OUT" ] && [ -z "$M_ERR" ] && [ -z "$(ls _GMXMMPBSA_* 2>/dev/null)" ]; then
-        echo " ⚪ gmx_MMPBSA               : ยังไม่เริ่มรัน"
+        echo " ⚪ gmx_MMPBSA               : not started"
         return
     fi
 
@@ -256,7 +256,7 @@ check_mmpbsa_detailed() {
     local ELAPSED=0
     local CURR_DIR=$(pwd -P 2>/dev/null || pwd)
 
-    # ดึงเวลาที่รันมาแล้วจริงจาก Slurm (squeue) หรือจากไฟล์เริ่มต้นที่ไม่ถูกเขียนทับระหว่างรัน
+    # Get the true elapsed time from Slurm (squeue) or from a start file that is not overwritten during the run
     if command -v squeue &> /dev/null; then
         local MM_JID=""
         [ -n "$M_OUT" ] && MM_JID=$(echo "$M_OUT" | sed -nE 's/.*mmpbsa-([0-9]+)\.out/\1/p')
@@ -297,7 +297,7 @@ check_mmpbsa_detailed() {
     local EL_H=$((ELAPSED / 3600))
     local EL_M=$(((ELAPSED % 3600) / 60))
     local EL_S=$((ELAPSED % 60))
-    local ELAPSED_STR="${EL_H} ชม. ${EL_M} นาที ${EL_S} วินาที"
+    local ELAPSED_STR="${EL_H} h ${EL_M} min ${EL_S} s"
 
     local NUM_RANKS=$(ls _GMXMMPBSA_complex_pb.mdout.* 2>/dev/null | wc -l | awk '{print $1}')
     local DONE_COM=0; local DONE_REC=0; local DONE_LIG=0
@@ -335,44 +335,44 @@ check_mmpbsa_detailed() {
     local ETA_MSG=""
     local TOTAL_ETA_MSG=""
 
-    # เวลาอ้างอิงตอนเริ่มแต่ละช่วงย่อย (Complex -> Receptor -> Ligand)
+    # Reference time at the start of each sub-phase (Complex -> Receptor -> Ligand)
     local T_PREP_DONE=$(stat -c %Y "_GMXMMPBSA_COM.prmtop" 2>/dev/null || stat -f %m "_GMXMMPBSA_COM.prmtop" 2>/dev/null || echo $((NOW_TS - ELAPSED)))
     local T_COM_END=$(stat -c %Y _GMXMMPBSA_complex_pb.mdout.* 2>/dev/null | sort -n | tail -n 1)
     local T_REC_END=$(stat -c %Y _GMXMMPBSA_receptor_pb.mdout.* 2>/dev/null | sort -n | tail -n 1)
 
     if [ "${NUM_RANKS:-0}" -eq 0 ]; then
         if grep -qiE "Preparing trajectories|Cleaning normal|trjconv" "gmx_MMPBSA.log" "$M_ERR" "$M_OUT" 2>/dev/null; then
-            STAGE_LABEL="[ขั้นตอนที่ 2/6] กำลังสกัดเฟรม Trajectory (${TOTAL_FRAMES} เฟรม) และตัดโมเลกุลน้ำออก"
+            STAGE_LABEL="[Step 2/6] Extracting Trajectory frames (${TOTAL_FRAMES} frames) and stripping water"
             OVERALL_PCT="5.00"
-            SUB_DETAIL="ดึงเฟรมจากไฟล์ .xtc เพื่อเตรียมส่งให้เอนจินคำนวณพลังงาน"
+            SUB_DETAIL="Reading frames from the .xtc file for the energy engine"
         elif grep -qiE "Building AMBER topologies|parmchk2|tleap|parmed|Generating ligand parameters" "gmx_MMPBSA.log" "$M_ERR" "$M_OUT" 2>/dev/null; then
-            STAGE_LABEL="[ขั้นตอนที่ 2/6] กำลังสร้าง AMBER Topology สำหรับ Complex, Receptor และ Ligand"
+            STAGE_LABEL="[Step 2/6] Building AMBER Topology for Complex, Receptor and Ligand"
             OVERALL_PCT="3.00"
-            SUB_DETAIL="แปลงโครงสร้างจาก GROMACS (.tpr/.top) เป็นพารามิเตอร์ AMBER (.prmtop)"
+            SUB_DETAIL="Converting the GROMACS structure (.tpr/.top) to AMBER parameters (.prmtop)"
         else
-            STAGE_LABEL="[ขั้นตอนที่ 1/6] กำลังเริ่มต้นระบบ gmx_MMPBSA และตรวจสอบไฟล์ขาเข้า"
+            STAGE_LABEL="[Step 1/6] Starting gmx_MMPBSA and checking input files"
             OVERALL_PCT="1.00"
-            SUB_DETAIL="ตรวจสอบไฟล์ .tpr, index.ndx, .mol2 และตั้งค่า MPI"
+            SUB_DETAIL="Checking .tpr, index.ndx, .mol2 files and MPI settings"
         fi
-        ETA_MSG="กำลังอยู่ในขั้นเตรียมโครงสร้าง (รันมาแล้ว ${ELAPSED_STR})"
-        TOTAL_ETA_MSG="จะเริ่มคำนวณเวลาที่เหลือจนจบครบทุกขั้นตอนเมื่อเริ่มขั้นที่ 3/6"
+        ETA_MSG="preparing structures (elapsed ${ELAPSED_STR})"
+        TOTAL_ETA_MSG="total time remaining will be estimated once step 3/6 starts"
     else
         local REM_STAGE_SEC=0
         local REM_ALL_SEC=0
         local STAGE_FPS_MIN="0.0"
 
         if grep -qiE "Parsing results|Writing Final|Calculating Interaction Entropy" "gmx_MMPBSA.log" "$M_ERR" "$M_OUT" 2>/dev/null || [ "$DONE_TOTAL" -ge "$TOTAL_STEPS_MMPBSA" ]; then
-            STAGE_LABEL="[ขั้นตอนที่ 6/6] กำลังคำนวณ Interaction Entropy, Decomposition และเขียนไฟล์สรุปผล"
+            STAGE_LABEL="[Step 6/6] Computing Interaction Entropy, Decomposition and writing summary files"
             OVERALL_PCT="99.00"
-            SUB_DETAIL="คำนวณพลังงานครบทั้ง 3 ส่วนแล้ว กำลังประมวลผลตารางผลลัพธ์สุดท้าย"
+            SUB_DETAIL="All 3 energy parts done, processing the final result tables"
             REM_STAGE_SEC=60
             REM_ALL_SEC=60
-            ETA_MSG="เหลือเวลาขั้นตอนนี้ประมาณ 0 ชม. 1 นาที (รันมาแล้วทั้งหมด ${ELAPSED_STR})"
+            ETA_MSG="about 0 h 1 min left in this step (total elapsed ${ELAPSED_STR})"
         elif [ -n "$(ls _GMXMMPBSA_ligand_pb.mdout.* 2>/dev/null)" ]; then
             local LIG_PCT=$(awk "BEGIN {printf \"%.1f\", ($DONE_LIG / $TOTAL_FRAMES) * 100}")
-            STAGE_LABEL="[ขั้นตอนที่ 5/6] กำลังคำนวณพลังงาน PB & Decomposition ของ Ligand (ลิแกนด์เดี่ยว)"
+            STAGE_LABEL="[Step 5/6] Computing PB energy & Decomposition for the Ligand alone"
             OVERALL_PCT=$(awk "BEGIN {printf \"%.2f\", 8.0 + (($DONE_TOTAL / $TOTAL_STEPS_MMPBSA) * 90.0)}")
-            SUB_DETAIL="ความคืบหน้าเฉพาะส่วน Ligand: ${LIG_PCT}% (${DONE_LIG}/${TOTAL_FRAMES} เฟรม | ใช้ ${NUM_RANKS} CPU cores)"
+            SUB_DETAIL="Ligand progress: ${LIG_PCT}% (${DONE_LIG}/${TOTAL_FRAMES} frames | using ${NUM_RANKS} CPU cores)"
             local ST_EL=$((NOW_TS - ${T_REC_END:-$T_PREP_DONE}))
             [ "$ST_EL" -le 0 ] && ST_EL=1
             if [ "$DONE_LIG" -gt 0 ]; then
@@ -385,9 +385,9 @@ check_mmpbsa_detailed() {
             fi
         elif [ -n "$(ls _GMXMMPBSA_receptor_pb.mdout.* 2>/dev/null)" ]; then
             local REC_PCT=$(awk "BEGIN {printf \"%.1f\", ($DONE_REC / $TOTAL_FRAMES) * 100}")
-            STAGE_LABEL="[ขั้นตอนที่ 4/6] กำลังคำนวณพลังงาน PB & Decomposition ของ Receptor (โปรตีนเดี่ยว)"
+            STAGE_LABEL="[Step 4/6] Computing PB energy & Decomposition for the Receptor (protein alone)"
             OVERALL_PCT=$(awk "BEGIN {printf \"%.2f\", 8.0 + (($DONE_TOTAL / $TOTAL_STEPS_MMPBSA) * 90.0)}")
-            SUB_DETAIL="ความคืบหน้าเฉพาะส่วน Receptor: ${REC_PCT}% (${DONE_REC}/${TOTAL_FRAMES} เฟรม | ใช้ ${NUM_RANKS} CPU cores)"
+            SUB_DETAIL="Receptor progress: ${REC_PCT}% (${DONE_REC}/${TOTAL_FRAMES} frames | using ${NUM_RANKS} CPU cores)"
             local ST_EL=$((NOW_TS - ${T_COM_END:-$T_PREP_DONE}))
             [ "$ST_EL" -le 0 ] && ST_EL=1
             if [ "$DONE_REC" -gt 0 ]; then
@@ -407,9 +407,9 @@ check_mmpbsa_detailed() {
             fi
         else
             local COM_PCT=$(awk "BEGIN {printf \"%.1f\", ($DONE_COM / $TOTAL_FRAMES) * 100}")
-            STAGE_LABEL="[ขั้นตอนที่ 3/6] กำลังคำนวณพลังงาน PB & Decomposition ของ Complex (โปรตีน+ลิแกนด์)"
+            STAGE_LABEL="[Step 3/6] Computing PB energy & Decomposition for the Complex (protein+ligand)"
             OVERALL_PCT=$(awk "BEGIN {printf \"%.2f\", 8.0 + (($DONE_TOTAL / $TOTAL_STEPS_MMPBSA) * 90.0)}")
-            SUB_DETAIL="ความคืบหน้าเฉพาะส่วน Complex: ${COM_PCT}% (${DONE_COM}/${TOTAL_FRAMES} เฟรม | ใช้ ${NUM_RANKS} CPU cores)"
+            SUB_DETAIL="Complex progress: ${COM_PCT}% (${DONE_COM}/${TOTAL_FRAMES} frames | using ${NUM_RANKS} CPU cores)"
             local ST_EL=$((NOW_TS - $T_PREP_DONE))
             if [ "$ST_EL" -le 0 ] || [ "$ST_EL" -gt "$ELAPSED" ]; then ST_EL=$ELAPSED; fi
             [ "$ST_EL" -le 0 ] && ST_EL=1
@@ -430,9 +430,9 @@ check_mmpbsa_detailed() {
             if [ "${REM_STAGE_SEC:-0}" -gt 0 ] || [ "$DONE_TOTAL" -gt 0 ]; then
                 local ST_H=$(( ${REM_STAGE_SEC:-0} / 3600 ))
                 local ST_M=$(( (${REM_STAGE_SEC:-0} % 3600) / 60 ))
-                ETA_MSG="เหลือเวลาขั้นตอนนี้ประมาณ ${ST_H} ชม. ${ST_M} นาที | ความเร็วขั้นนี้ ${STAGE_FPS_MIN} เฟรม/นาที (รันมาแล้วทั้งหมด ${ELAPSED_STR})"
+                ETA_MSG="about ${ST_H} h ${ST_M} min left in this step | speed ${STAGE_FPS_MIN} frames/min (total elapsed ${ELAPSED_STR})"
             else
-                ETA_MSG="กำลังคำนวณเฟรมชุดแรกบน ${NUM_RANKS} CPU cores (รันมาแล้วทั้งหมด ${ELAPSED_STR})"
+                ETA_MSG="computing the first frames on ${NUM_RANKS} CPU cores (total elapsed ${ELAPSED_STR})"
             fi
         fi
 
@@ -442,23 +442,23 @@ check_mmpbsa_detailed() {
             local FIN_EPOCH=$(( NOW_TS + REM_ALL_SEC ))
             local FIN_DATE=$(LC_ALL=C date -d "@$FIN_EPOCH" "+%A %B %-d %H:%M:%S %Y" 2>/dev/null || LC_ALL=C date -r "$FIN_EPOCH" "+%A %B %e %H:%M:%S %Y" 2>/dev/null || echo "")
             if [ -n "$FIN_DATE" ]; then
-                TOTAL_ETA_MSG="เหลืออีกประมาณ ${ALL_H} ชม. ${ALL_M} นาที (คาดว่าจะเสร็จครบทุกขั้นตอน [6/6]: ${FIN_DATE})"
+                TOTAL_ETA_MSG="about ${ALL_H} h ${ALL_M} min left (all steps [6/6] expected to finish: ${FIN_DATE})"
             else
-                TOTAL_ETA_MSG="เหลืออีกประมาณ ${ALL_H} ชม. ${ALL_M} นาที (รวมทุกขั้นตอนที่เหลือจนถึง [6/6])"
+                TOTAL_ETA_MSG="about ${ALL_H} h ${ALL_M} min left (all remaining steps up to [6/6])"
             fi
         else
-            TOTAL_ETA_MSG="รอเฟรมแรกเสร็จเพื่อประเมินเวลารวมทุกขั้นตอน..."
+            TOTAL_ETA_MSG="waiting for the first frame to estimate total time..."
         fi
     fi
 
-    printf " ⏳ %-24s : " "ความคืบหน้ารวม MMPBSA"
+    printf " ⏳ %-24s : " "MMPBSA overall progress"
     draw_bar "$OVERALL_PCT"
     echo ""
-    echo "    📌 ขั้นตอนที่กำลังทำอยู่ : ${STAGE_LABEL}"
-    echo "    📊 รายละเอียดขั้นตอนย่อย : ${SUB_DETAIL}"
-    echo "    🔢 จำนวนเฟรมที่เสร็จแล้ว : Complex: ${DONE_COM}/${TOTAL_FRAMES} | Receptor: ${DONE_REC}/${TOTAL_FRAMES} | Ligand: ${DONE_LIG}/${TOTAL_FRAMES} (รวม ${DONE_TOTAL}/${TOTAL_STEPS_MMPBSA})"
-    echo "    ⏱️  เวลาที่ใช้และขั้นตอนนี้ : ${ETA_MSG}"
-    echo "    🏁 เวลาที่เหลือจนเสร็จทั้งหมด : ${TOTAL_ETA_MSG}"
+    echo "    📌 Step in progress       : ${STAGE_LABEL}"
+    echo "    📊 Sub-step details       : ${SUB_DETAIL}"
+    echo "    🔢 Frames completed       : Complex: ${DONE_COM}/${TOTAL_FRAMES} | Receptor: ${DONE_REC}/${TOTAL_FRAMES} | Ligand: ${DONE_LIG}/${TOTAL_FRAMES} (total ${DONE_TOTAL}/${TOTAL_STEPS_MMPBSA})"
+    echo "    ⏱️  Time for this step     : ${ETA_MSG}"
+    echo "    🏁 Time until all done    : ${TOTAL_ETA_MSG}"
 
     local LAST_LOG_LINE=""
     if [ -f "gmx_MMPBSA.log" ]; then
@@ -470,27 +470,27 @@ check_mmpbsa_detailed() {
     if [ -z "$LAST_LOG_LINE" ] && [ -n "$M_OUT" ] && [ -f "$M_OUT" ]; then
         LAST_LOG_LINE=$(tr '\r' '\n' < "$M_OUT" 2>/dev/null | grep -vE "^$|UCX ERROR|cuda_ctx\.c" | tail -n 1)
     fi
-    [ -n "$LAST_LOG_LINE" ] && echo "    📄 บันทึกล่าสุดจากระบบ : ${LAST_LOG_LINE}"
+    [ -n "$LAST_LOG_LINE" ] && echo "    📄 Latest system log      : ${LAST_LOG_LINE}"
 }
 
-trap 'echo -e "\nออกจากโหมดติดตามผลแบบเรียลไทม์เรียบร้อยแล้วครับ (งานที่รันอยู่เบื้องหลังยังคงทำงานตามปกติ)"; exit 0' SIGINT SIGTERM
+trap 'echo -e "\nLeft real-time monitoring mode (background jobs keep running as normal)"; exit 0' SIGINT SIGTERM
 
-echo "⏳ กำลังโหลดข้อมูลสถานะการรัน MD และ gmx_MMPBSA..."
+echo "⏳ Loading MD and gmx_MMPBSA run status..."
 
 while true; do
     OUTPUT=$(
         echo "================================================================================"
-        echo " 🔴 LIVE MD (100 ns), ANALYSIS & MMPBSA MONITOR — เวลา: $(date '+%Y-%m-%d %H:%M:%S')"
-        echo "    (อัปเดตอัตโนมัติทุกๆ ${INTERVAL} วินาที | กดปุ่ม Ctrl + C เพื่อออกจากหน้าจอนี้)"
+        echo " 🔴 LIVE MD (100 ns), ANALYSIS & MMPBSA MONITOR — time: $(date '+%Y-%m-%d %H:%M:%S')"
+        echo "    (updates every ${INTERVAL} seconds | press Ctrl + C to leave this screen)"
         echo "================================================================================"
 
         echo ""
-        echo "[1] สถานะคิวงาน Slurm และการวิเคราะห์เวลารอคิว (CMU HPC Erawan):"
+        echo "[1] Slurm queue status and wait time analysis (CMU HPC Erawan):"
         if command -v squeue &> /dev/null; then
-            timeout 4 squeue -u "$USER" -o "%.10i %.10P %.26j %.15u %.2t %.10M %.6D %R" 2>/dev/null || echo " (กำลังเชื่อมต่อฐานข้อมูล Slurm...)"
+            timeout 4 squeue -u "$USER" -o "%.10i %.10P %.26j %.15u %.2t %.10M %.6D %R" 2>/dev/null || echo " (connecting to the Slurm database...)"
             PD_JOBS=$(timeout 4 squeue -u "$USER" -t PD -h -o "%i|%P|%j|%r|%S" 2>/dev/null)
             if [ -n "$PD_JOBS" ]; then
-                echo " 🔍 ข้อมูลคิวที่กำลังรอ (Pending Queue Info):"
+                echo " 🔍 Pending Queue Info:"
                 while IFS='|' read -r JID PART JNAME REASON START_EST; do
                     [ -z "$JID" ] && continue
                     AHEAD=0
@@ -502,8 +502,8 @@ while true; do
                     done < <(timeout 4 squeue -p "$PART" -t PD --sort=-Q,i -h -o "%i" 2>/dev/null)
 
                     RUNNING_IN_PART=$(timeout 4 squeue -p "$PART" -t R -h 2>/dev/null | wc -l | awk '{print $1}')
-                    echo "    • งาน ${JNAME} (ID: ${JID} | พาร์ติชัน: ${PART} | สาเหตุ: ${REASON})"
-                    echo "      -> คิวที่รอก่อนหน้าคุณในพาร์ติชัน ${PART}: ${AHEAD} คิว (กำลังรันอยู่ ${RUNNING_IN_PART} งาน)"
+                    echo "    • Job ${JNAME} (ID: ${JID} | partition: ${PART} | reason: ${REASON})"
+                    echo "      -> Jobs ahead of you in partition ${PART}: ${AHEAD} (${RUNNING_IN_PART} jobs running)"
 
                     if [ -n "$START_EST" ] && [ "$START_EST" != "N/A" ] && [ "$START_EST" != "Unknown" ]; then
                         START_EPOCH=$(date -d "$START_EST" +%s 2>/dev/null || echo 0)
@@ -512,9 +512,9 @@ while true; do
                             WAIT_SEC=$((START_EPOCH - NOW_EPOCH))
                             WAIT_H=$((WAIT_SEC / 3600))
                             WAIT_M=$(((WAIT_SEC % 3600) / 60))
-                            echo "      -> เวลาคาดว่าจะได้เริ่มรัน: ${START_EST} (อีกประมาณ ${WAIT_H} ชม. ${WAIT_M} นาที)"
+                            echo "      -> Expected start: ${START_EST} (in about ${WAIT_H} h ${WAIT_M} min)"
                         else
-                            echo "      -> เวลาคาดว่าจะได้เริ่มรัน: กำลังจะเริ่มรันในไม่ช้า (${START_EST})"
+                            echo "      -> Expected start: starting soon (${START_EST})"
                         fi
                     else
                         MIN_LEFT_SEC=999999999
@@ -531,42 +531,42 @@ while true; do
                         if [ -n "$MIN_LEFT_STR" ]; then
                             WAIT_H=$((MIN_LEFT_SEC / 3600))
                             WAIT_M=$(((MIN_LEFT_SEC % 3600) / 60))
-                            echo "      -> ประมาณการเวลารอ: งานที่รันอยู่ในพาร์ติชัน ${PART} จะว่างเร็วสุดในอีกไม่เกิน ${MIN_LEFT_STR} (อีกประมาณ ${WAIT_H} ชม. ${WAIT_M} นาที)"
+                            echo "      -> Wait estimate: the first running job in partition ${PART} should free up within ${MIN_LEFT_STR} (about ${WAIT_H} h ${WAIT_M} min)"
                         else
-                            echo "      -> ประมาณการเวลารอ: กำลังรอจัดสรรทรัพยากรจากระบบ Slurm"
+                            echo "      -> Wait estimate: waiting for Slurm to allocate resources"
                         fi
                     fi
                 done <<< "$PD_JOBS"
             fi
         else
-            echo " (ไม่ได้รันบนโหนดที่มีคำสั่ง squeue)"
+            echo " (not on a node with the squeue command)"
         fi
 
         echo ""
-        echo "[2] สถานะการเตรียมโครงสร้าง (1_prep_ligand.sh & 2_solvate_and_em.sh):"
+        echo "[2] Structure preparation status (1_prep_ligand.sh & 2_solvate_and_em.sh):"
         MOL2_FILE=$(ls -t *.mol2 2>/dev/null | head -n 1)
         if [ -n "$MOL2_FILE" ] && [ -f "$MOL2_FILE" ]; then
-            echo " ✅ 1_prep_ligand.sh         : เสร็จสมบูรณ์ (สร้าง ${MOL2_FILE} แล้ว)"
+            echo " ✅ 1_prep_ligand.sh         : complete (${MOL2_FILE} created)"
         elif [ -f "sqm.out" ]; then
             SQM_STEP=$(grep -c "iter" sqm.out 2>/dev/null || echo 0)
-            echo " ⏳ 1_prep_ligand.sh         : กำลังคำนวณประจุ AM1-BCC (${SQM_STEP} รอบ)"
+            echo " ⏳ 1_prep_ligand.sh         : computing AM1-BCC charges (${SQM_STEP} iterations)"
         else
-            echo " ⚪ 1_prep_ligand.sh         : ยังไม่เริ่มรัน"
+            echo " ⚪ 1_prep_ligand.sh         : not started"
         fi
 
         GMX_GRO=$(ls -t *_solv_GMX.gro 2>/dev/null | head -n 1)
         if [ -f "index.ndx" ] && [ -f "em.gro" ]; then
-            echo " ✅ 2_solvate_and_em.sh      : เสร็จสมบูรณ์ (สร้าง ${GMX_GRO:-GMX.gro}, em.gro และ index.ndx แล้ว)"
+            echo " ✅ 2_solvate_and_em.sh      : complete (${GMX_GRO:-GMX.gro}, em.gro and index.ndx created)"
         elif [ -n "$GMX_GRO" ]; then
-            echo " ⏳ 2_solvate_and_em.sh      : แปลงไฟล์แล้ว กำลังรัน EM หรือสร้าง index.ndx"
+            echo " ⏳ 2_solvate_and_em.sh      : files converted, running EM or creating index.ndx"
         elif [ -f "leap.log" ]; then
-            echo " ⏳ 2_solvate_and_em.sh      : กำลังรัน tleap เติมน้ำและไอออน..."
+            echo " ⏳ 2_solvate_and_em.sh      : running tleap to add water and ions..."
         else
-            echo " ⚪ 2_solvate_and_em.sh      : ยังไม่เริ่มรัน"
+            echo " ⚪ 2_solvate_and_em.sh      : not started"
         fi
 
         echo ""
-        echo "[3] ความคืบหน้าการรัน GROMACS (run_md_erawan.slurm: EM -> NVT -> NPT -> 100 ns):"
+        echo "[3] GROMACS run progress (run_md_erawan.slurm: EM -> NVT -> NPT -> 100 ns):"
         check_gmx_live "Energy Minimization" "em.log" 50000 0
         check_gmx_live "NVT Equilibration" "nvt.log" 50000 0.002
         check_gmx_live "NPT Equilibration" "npt.log" 50000 0.002
@@ -575,7 +575,7 @@ while true; do
         if [ -n "$PROD_LOG" ]; then
             check_gmx_live "Production MD (100 ns)" "$PROD_LOG" 50000000 0.002
         else
-            echo " ⚪ Production MD (100 ns)   : รอคิวรัน..."
+            echo " ⚪ Production MD (100 ns)   : waiting in queue..."
         fi
 
         ERR_FILE=$(ls -t slurm-*.err 2>/dev/null | head -n 1)
@@ -624,12 +624,12 @@ while true; do
                     }')
                     REM_H=$(( ${REM_SEC:-0} / 3600 ))
                     REM_M=$(( (${REM_SEC:-0} % 3600) / 60 ))
-                    FORMATTED_ETA="${FORMATTED_ETA} (อีกประมาณ ${REM_H} ชม. ${REM_M} นาที)"
+                    FORMATTED_ETA="${FORMATTED_ETA} (in about ${REM_H} h ${REM_M} min)"
                 elif [[ "$RAW_ETA" == *"remaining wall clock time"* ]]; then
                     REM_SEC=$(echo "$RAW_ETA" | sed -nE 's/.*remaining wall clock time:[[:space:]]*([0-9]+)[[:space:]]*s.*/\1/p')
                     REM_H=$(( ${REM_SEC:-0} / 3600 ))
                     REM_M=$(( (${REM_SEC:-0} % 3600) / 60 ))
-                    FORMATTED_ETA="${RAW_ETA} (อีกประมาณ ${REM_H} ชม. ${REM_M} นาที)"
+                    FORMATTED_ETA="${RAW_ETA} (in about ${REM_H} h ${REM_M} min)"
                 else
                     FORMATTED_ETA="$RAW_ETA"
                 fi
@@ -664,18 +664,18 @@ while true; do
 
             if [ -n "$NS_DAY" ]; then
                 HW_INFO=$(get_md_hw_usage "$PROD_LOG" "$ERR_FILE")
-                echo " 🚀 ความเร็วการรัน (Speed)   : ${NS_DAY} ns/day ${HW_INFO}"
+                echo " 🚀 Run speed                : ${NS_DAY} ns/day ${HW_INFO}"
             fi
             [ -n "$FORMATTED_ETA" ] && echo " ⏱️  Real-time ETA (GROMACS) : ${FORMATTED_ETA}"
         fi
 
         echo ""
-        echo "[4] ความคืบหน้าการวิเคราะห์ผล (3_analyze_100ns.sh) และทำวิดีโอ (5_prep_movie.sh):"
+        echo "[4] Analysis (3_analyze_100ns.sh) and movie (5_prep_movie.sh) progress:"
         if [ -f "analyze_100ns.log" ]; then
             if grep -q "STATUS=COMPLETED" "analyze_100ns.log" 2>/dev/null; then
                 printf " ✅ %-24s : " "3_analyze_100ns.sh"
                 draw_bar 100
-                echo " (ครบ 7/7 ขั้นตอน)"
+                echo " (all 7/7 steps done)"
             else
                 CUR_S=$(grep "^CURRENT_STEP=" "analyze_100ns.log" | tail -n 1 | cut -d'=' -f2)
                 CUR_N=$(grep "^CURRENT_NAME=" "analyze_100ns.log" | tail -n 1 | cut -d'=' -f2)
@@ -692,27 +692,27 @@ while true; do
                 TOTAL_PCT=$(awk "BEGIN {printf \"%.2f\", ((${CUR_S:-1} - 1 + ($STEP_PCT / 100)) / 7) * 100}")
                 printf " ⏳ %-24s : " "3_analyze_100ns [${CUR_S:-1}/7]"
                 draw_bar "$TOTAL_PCT"
-                echo " (ขั้นนี้ ${STEP_PCT}% | ${LAST_T:-0}/100000 ps)"
-                echo "    -> กำลังทำ: ${CUR_N}"
+                echo " (this step ${STEP_PCT}% | ${LAST_T:-0}/100000 ps)"
+                echo "    -> Working on: ${CUR_N}"
                 if [ -n "$START_TS" ]; then
                     NOW_TS=$(date +%s)
                     ELAPSED=$((NOW_TS - START_TS))
                     if [ "$ELAPSED" -gt 5 ] && [ "$(awk "BEGIN {print ($TOTAL_PCT > 1)}")" -eq 1 ]; then
                         REM_SEC=$(awk "BEGIN {print int(($ELAPSED / $TOTAL_PCT) * (100 - $TOTAL_PCT))}")
                         REM_MIN=$(awk "BEGIN {printf \"%.1f\", $REM_SEC / 60}")
-                        echo "    ⏱️  เวลาที่คาดว่าจะเหลือ: ประมาณ ${REM_MIN} นาที (${REM_SEC} วินาที)"
+                        echo "    ⏱️  Estimated time left: about ${REM_MIN} min (${REM_SEC} s)"
                     fi
                 fi
             fi
         else
-            echo " ⚪ 3_analyze_100ns.sh       : ยังไม่เริ่มรัน"
+            echo " ⚪ 3_analyze_100ns.sh       : not started"
         fi
 
         if [ -f "prep_movie.log" ]; then
             if grep -q "STATUS=COMPLETED" "prep_movie.log" 2>/dev/null; then
                 printf " ✅ %-24s : " "5_prep_movie.sh"
                 draw_bar 100
-                echo " (ครบ 3/3 ขั้นตอน)"
+                echo " (all 3/3 steps done)"
             else
                 CUR_S=$(grep "^CURRENT_STEP=" "prep_movie.log" | tail -n 1 | cut -d'=' -f2)
                 CUR_N=$(grep "^CURRENT_NAME=" "prep_movie.log" | tail -n 1 | cut -d'=' -f2)
@@ -729,24 +729,24 @@ while true; do
                 TOTAL_PCT=$(awk "BEGIN {printf \"%.2f\", ((${CUR_S:-1} - 1 + ($STEP_PCT / 100)) / 3) * 100}")
                 printf " ⏳ %-24s : " "5_prep_movie [${CUR_S:-1}/3]"
                 draw_bar "$TOTAL_PCT"
-                echo " (ขั้นนี้ ${STEP_PCT}% | ${LAST_T:-0}/100000 ps)"
-                echo "    -> กำลังทำ: ${CUR_N}"
+                echo " (this step ${STEP_PCT}% | ${LAST_T:-0}/100000 ps)"
+                echo "    -> Working on: ${CUR_N}"
                 if [ -n "$START_TS" ]; then
                     NOW_TS=$(date +%s)
                     ELAPSED=$((NOW_TS - START_TS))
                     if [ "$ELAPSED" -gt 5 ] && [ "$(awk "BEGIN {print ($TOTAL_PCT > 1)}")" -eq 1 ]; then
                         REM_SEC=$(awk "BEGIN {print int(($ELAPSED / $TOTAL_PCT) * (100 - $TOTAL_PCT))}")
                         REM_MIN=$(awk "BEGIN {printf \"%.1f\", $REM_SEC / 60}")
-                        echo "    ⏱️  เวลาที่คาดว่าจะเหลือ: ประมาณ ${REM_MIN} นาที (${REM_SEC} วินาที)"
+                        echo "    ⏱️  Estimated time left: about ${REM_MIN} min (${REM_SEC} s)"
                     fi
                 fi
             fi
         else
-            echo " ⚪ 5_prep_movie.sh          : ยังไม่เริ่มรัน"
+            echo " ⚪ 5_prep_movie.sh          : not started"
         fi
 
         echo ""
-        echo "[5] ความคืบหน้าการคำนวณพลังงานยึดจับ gmx_MMPBSA (sbatch & srun):"
+        echo "[5] gmx_MMPBSA binding energy progress (sbatch & srun):"
         check_mmpbsa_detailed 45000 50000
         echo "================================================================================"
     )

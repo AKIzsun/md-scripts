@@ -1,46 +1,46 @@
 #!/bin/bash
-#SBATCH --job-name=MD4i22CEV5        # ชื่องานที่แสดงในคิว Slurm
-#SBATCH -p gpu-h100                  # ใช้พาร์ติชัน gpu-h100 (แรงสุดบน Erawan: NVIDIA H100 80GB)
-#SBATCH --nodes=1                    # จำนวนโหนดที่ใช้
-#SBATCH --ntasks=1                   # 1 Process หลักควบคู่กับ OpenMP threads
-#SBATCH --cpus-per-task=16           # จุดสมดุลสูงสุด (Sweet Spot 16 cores) สำหรับ 1 GPU โดยไม่ข้าม Socket
-#SBATCH --gres=gpu:1                 # ขอใช้งานการ์ดจอ H100 1 การ์ด
-#SBATCH --time=120:00:00             # เวลาสูงสุดของ gpu-h100 คือ 120 ชั่วโมง (5 วัน)
-#SBATCH --output=slurm-%j.out        # ไฟล์บันทึกผลลัพธ์มาตรฐาน
-#SBATCH --error=slurm-%j.err         # ไฟล์บันทึกข้อความแจ้งเตือน/ข้อผิดพลาด
+#SBATCH --job-name=MD4i22CEV5        # Job name shown in the Slurm queue
+#SBATCH -p gpu-h100                  # gpu-h100 partition (fastest on Erawan: NVIDIA H100 80GB)
+#SBATCH --nodes=1                    # Number of nodes
+#SBATCH --ntasks=1                   # 1 main process with OpenMP threads
+#SBATCH --cpus-per-task=16           # Sweet spot of 16 cores for 1 GPU without crossing sockets
+#SBATCH --gres=gpu:1                 # Request 1 H100 GPU
+#SBATCH --time=120:00:00             # The gpu-h100 maximum is 120 hours (5 days)
+#SBATCH --output=slurm-%j.out        # Standard output log
+#SBATCH --error=slurm-%j.err         # Warning/error log
 
 set -e
 
 # ------------------------------------------------------------------------------
-# หมายเหตุ: หากพาร์ติชัน gpu-h100 คิวเต็ม และต้องการสลับไปใช้พาร์ติชัน gpu ปกติ (A100)
-# ให้แก้ 3 บรรทัดข้างบนเป็นค่าสูงสุดของพาร์ติชัน gpu ดังนี้:
+# Note: if the gpu-h100 partition is full and you want to switch to the regular gpu partition (A100),
+# change the 3 lines above to the gpu partition maximums as follows:
 # #SBATCH -p gpu
-# #SBATCH --cpus-per-task=4          # พาร์ติชัน gpu จำกัด Max CPU/Job = 4 cores เท่านั้น!
-# #SBATCH --time=168:00:00           # เวลาสูงสุดของพาร์ติชัน gpu คือ 168 ชั่วโมง (7 วัน)
+# #SBATCH --cpus-per-task=4          # The gpu partition allows at most 4 CPU cores per job!
+# #SBATCH --time=168:00:00           # The gpu partition maximum is 168 hours (7 days)
 # ------------------------------------------------------------------------------
 
-# โหลดโมดูล GROMACS สำหรับ GPU บนระบบ CMU Erawan
+# Load the GPU build of GROMACS on CMU Erawan
 module purge
 module load gromacs_gpu
 
-# เปิดโหมด GPU-Resident และการสื่อสารข้อมูลบนหน่วยความจำ GPU H100 โดยตรง
+# GPU-resident mode with direct communication in H100 GPU memory
 export GMX_ENABLE_DIRECT_GPU_COMM=1
 export GMX_GPU_DD_COMMS=true
 export GMX_GPU_PME_PP_COMMS=true
 export GMX_FORCE_UPDATE_DEFAULT_GPU=true
 
-# ตรวจสอบว่าบิลด์ GROMACS รองรับแฟล็ก -ntmpi หรือไม่
+# Check whether this GROMACS build supports the -ntmpi flag
 NTMPI_FLAG=""
 if gmx mdrun -h 2>&1 | grep -q -- "-ntmpi"; then
     NTMPI_FLAG="-ntmpi 1"
 fi
 
-# กำหนดตัวแปรชื่อระบบ (แก้ไขชื่อตามโปรตีนและลิแกนด์ที่ใช้จริง)
+# System name variable (edit to match the protein and ligand you use)
 SYS="4i22_CEV5"
 TOP="${SYS}_solv_GMX.top"
 GRO="${SYS}_solv_GMX.gro"
 
-# ตรวจสอบว่าได้รัน Energy Minimization (em.gro) ไปหรือยัง หากยังให้รันอัตโนมัติ
+# Check whether Energy Minimization (em.gro) has been run; if not, run it automatically
 if [ ! -f em.gro ] || ! grep -q "Finished mdrun" em.log 2>/dev/null; then
     echo "=== 1. Energy Minimization (EM) ==="
     gmx grompp -f em_real.mdp -c ${GRO} -p ${TOP} -o em.tpr -maxwarn 2
