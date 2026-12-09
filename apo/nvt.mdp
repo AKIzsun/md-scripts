@@ -18,7 +18,7 @@ lincs_order     = 4             ; also related to accuracy
 ; Neighborsearching
 cutoff-scheme = Verlet
 ns_type         = grid      ; search neighboring grid cells
-nstlist         = 200       ; Set to 100 steps for GPU
+nstlist         = 200       ; Set to 200 steps for GPU
 rcoulomb        = 1.4       ; short-range electrostatic cutoff (in nm)
 rvdw            = 1.4       ; short-range van der Waals cutoff (in nm)
 ; Electrostatics

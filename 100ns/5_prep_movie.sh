@@ -10,7 +10,7 @@ set -e
 
 SYS="7TLL_C1"
 PREFIX="${SYS}_100"       # File name from the 100 ns Production MD
-DT_MOVIE="100"            # Take a frame every 200 ps (0.2 ns) -> 100 ns gives 1,000 smooth frames in a small file
+DT_MOVIE="100"            # Take a frame every 100 ps (0.1 ns) -> 100 ns gives 1,000 smooth frames in a small file
 END_TIME="100000"         # 100,000 ps = 100 ns
 LOG_MOVIE="prep_movie.log"
 STEP_LOG=".gmx_movie_step.tmp"
@@ -130,7 +130,7 @@ run_movie_step_live 1 3 "Create the water-free reference structure (movie_struct
 run_movie_step_live 2 3 "Create the protein-fitted Trajectory (movie_traj_100ns.xtc)" "${END_TIME}" "4\nnon-Water" \
     ${GMX_CMD} trjconv -f new_${PREFIX}.xtc -s ${PREFIX}.tpr -n index.ndx -fit rot+trans -dt ${DT_MOVIE} -o movie_traj_100ns.xtc
 
-# Step 3: create a multi-model PDB file (400 frames)
+# Step 3: create a multi-model PDB file (200 frames)
 run_movie_step_live 3 3 "Create the multi-model PDB (movie_all_frames.pdb)" "${END_TIME}" "4\nnon-Water" \
     ${GMX_CMD} trjconv -f new_${PREFIX}.xtc -s ${PREFIX}.tpr -n index.ndx -fit rot+trans -dt 500 -o movie_all_frames.pdb
 
@@ -141,5 +141,5 @@ echo "==========================================================================
 echo " 🎉 Movie files are ready (100%) and the compute node has been released! (total $((TOTAL_ELAPSED / 60)) min $((TOTAL_ELAPSED % 60)) s)"
 echo " Download the following files to your computer:"
 echo "   1) movie_structure.pdb + movie_traj_100ns.xtc (1,000 frames, small, recommended for ChimeraX / VMD / PyMOL)"
-echo "   2) or movie_all_frames.pdb (400 frames in a single file, ready to view and render)"
+echo "   2) or movie_all_frames.pdb (200 frames in a single file, ready to view and render)"
 echo "================================================================================"
